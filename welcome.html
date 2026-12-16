@@ -178,7 +178,9 @@
         display: flex;
         align-items: center;
         gap: 12px;
-        padding-top: calc(var(--safe-top) + 10px);
+        /* Clear of the status bar strip (at least 11px) where there's no
+           notch. */
+        padding-top: calc(var(--safe-top) + 12px);
         padding-bottom: 10px;
       }
       .top img {
@@ -610,6 +612,9 @@
     </style>
   </head>
   <body>
+    <!-- iOS colours the status bar from this strip; see .nsc-statusbar in
+         styles.css. -->
+    <div class="nsc-statusbar" aria-hidden="true"></div>
     <header class="top" id="top">
       <div class="wrap">
         <img src="icon-192.svg" alt="" width="28" height="28" />

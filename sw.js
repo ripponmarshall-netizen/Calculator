@@ -1,7 +1,7 @@
 "use strict";
 
 // Bump this on each deploy to bust the cache
-const CACHE = "ns-calculator-v55";
+const CACHE = "ns-calculator-v56";
 const FONT_CACHE = "ns-fonts-v2";
 
 // The app shell, plus the welcome guide (welcome.html) so About's link to it
