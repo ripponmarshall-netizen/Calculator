@@ -1,8 +1,14 @@
 "use strict";
 
 // Bump this on each deploy to bust the cache
-const CACHE = "ns-calculator-v56";
+const CACHE = "ns-calculator-v57";
 const FONT_CACHE = "ns-fonts-v2";
+// The app's compiled code, kept by index.html (its loader). It names its
+// own entries by a hash of the sources, so it outlives cache bumps here.
+const COMPILED_CACHE = "nsc-compiled";
+// How long a launch waits for the network's copy of the page before it
+// opens the saved one instead (see the fetch handler).
+const SLOW_MS = 1200;
 
 // The app shell, plus the welcome guide (welcome.html) so About's link to it
 // opens offline too; its screenshots are cached as they're viewed.
@@ -76,16 +82,25 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((k) => k !== CACHE && k !== FONT_CACHE)
-            .map((k) => caches.delete(k)),
+    Promise.all([
+      caches
+        .keys()
+        .then((keys) =>
+          Promise.all(
+            keys
+              .filter(
+                (k) => k !== CACHE && k !== FONT_CACHE && k !== COMPILED_CACHE,
+              )
+              .map((k) => caches.delete(k)),
+          ),
         ),
-      )
-      .then(() => self.clients.claim()),
+      // Start fetching the page while this worker is still waking up,
+      // rather than after: it saves the worker's start-up time on every
+      // launch that goes to the network.
+      self.registration.navigationPreload
+        ? self.registration.navigationPreload.enable().catch(() => {})
+        : null,
+    ]).then(() => self.clients.claim()),
   );
 });
 
@@ -121,6 +136,9 @@ self.addEventListener("fetch", (e) => {
 
   // Pages (the app shell and the welcome guide): network-first, so a fix to
   // either reaches phones on the next visit rather than after a cache bump.
+  // But a launch doesn't wait on a slow or half-dead connection (a station
+  // with one bar): after SLOW_MS it opens the saved copy, and the network's
+  // copy, if it comes, replaces the saved one for next time.
   const isGuide = url.pathname.endsWith("/welcome.html");
   if (
     url.origin === self.location.origin &&
@@ -128,27 +146,43 @@ self.addEventListener("fetch", (e) => {
       url.pathname.endsWith("/index.html") ||
       url.pathname.endsWith("/"))
   ) {
+    const key = isGuide ? "./welcome.html" : "./index.html";
+    const saved = () =>
+      caches
+        .match(e.request, { ignoreSearch: isGuide })
+        .then((cached) => cached || caches.match(key));
+    const network = Promise.resolve(e.preloadResponse)
+      .then((preloaded) => preloaded || fetch(e.request))
+      .then((response) => {
+        // Only a good page replaces the cached shell; a 404/5xx would
+        // otherwise be what opens next time the phone is offline.
+        if (response.ok) {
+          const copy = response.clone();
+          return caches
+            .open(CACHE)
+            .then((cache) => cache.put(key, copy))
+            .then(() => response);
+        }
+        return response;
+      });
+    // Keep the worker alive until the network's copy is saved, even when
+    // the saved copy has already been shown.
+    e.waitUntil(network.catch(() => {}));
     e.respondWith(
-      fetch(e.request)
-        .then((response) => {
-          // Only a good page replaces the cached shell; a 404/5xx would
-          // otherwise be what opens next time the phone is offline.
-          if (response.ok) {
-            const copy = response.clone();
-            const key = isGuide ? "./welcome.html" : "./index.html";
-            caches.open(CACHE).then((cache) => cache.put(key, copy));
+      new Promise((resolve) => {
+        let answered = false;
+        const answer = (res) => {
+          if (res && !answered) {
+            answered = true;
+            resolve(res);
           }
-          return response;
-        })
-        .catch(() =>
-          caches
-            .match(e.request, { ignoreSearch: isGuide })
-            .then(
-              (cached) =>
-                cached ||
-                caches.match(isGuide ? "./welcome.html" : "./index.html"),
-            ),
-        ),
+        };
+        const timer = setTimeout(() => saved().then(answer), SLOW_MS);
+        network.then(answer, () => {
+          clearTimeout(timer);
+          saved().then((cached) => answer(cached || Response.error()));
+        });
+      }),
     );
     return;
   }
