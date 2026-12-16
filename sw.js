@@ -1,7 +1,7 @@
 "use strict";
 
 // Bump this on each deploy to bust the cache
-const CACHE = "ns-calculator-v58";
+const CACHE = "ns-calculator-v59";
 const FONT_CACHE = "ns-fonts-v2";
 // The app's compiled code, kept by index.html (its loader). It names its
 // own entries by a hash of the sources, so it outlives cache bumps here.
@@ -37,6 +37,7 @@ const ASSETS = [
   "./crew.jsx",
   "./cloud.jsx",
   "./account.jsx",
+  "./reminders.jsx",
   "./app.jsx",
   "./logo.svg",
   "./icon-192.svg",
@@ -229,5 +230,44 @@ self.addEventListener("fetch", (e) => {
         })
         .catch(() => cached);
     }),
+  );
+});
+
+// Shift reminders (reminders.jsx, neon/reminders): show what the sender
+// pushed. Every push has to show a notification (the subscription
+// promises to), so one that can't be read still shows something.
+self.addEventListener("push", (e) => {
+  let d = {};
+  try {
+    d = (e.data && e.data.json()) || {};
+  } catch {
+    d = {};
+  }
+  const title =
+    typeof d.title === "string" && d.title ? d.title : "Shift reminder";
+  e.waitUntil(
+    self.registration.showNotification(title, {
+      body: typeof d.body === "string" ? d.body : "",
+      tag: typeof d.tag === "string" ? d.tag : undefined,
+      icon: "./icon-192.png",
+      data: { url: "./" },
+    }),
+  );
+});
+
+// Tapping one opens the app, or brings it forward if it's already open.
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const scope = self.registration.scope;
+  e.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((list) => {
+        const open = list.find((c) => c.url.startsWith(scope) && "focus" in c);
+        if (open) return open.focus();
+        return self.clients.openWindow
+          ? self.clients.openWindow(scope)
+          : undefined;
+      }),
   );
 });

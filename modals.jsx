@@ -515,7 +515,7 @@ function HoursMinutesRow({ label, raw, std, ariaHours, ariaMinutes, onChange }) 
 }
 
 /* ============ Settings ============ */
-function SettingsModal({ rates, setRates, tax, setTax, ratesHistory, setRatesHistory, theme, setTheme, otUnit, setOtUnit, ratesEffective, onExportICS, onReset, onExport, onImport, cloud, onCloud, onAbout, onClose }) {
+function SettingsModal({ rates, setRates, tax, setTax, ratesHistory, setRatesHistory, theme, setTheme, otUnit, setOtUnit, ratesEffective, onExportICS, onReset, onExport, onImport, cloud, onCloud, reminders, onAbout, onClose }) {
   const [tab, setTab] = useStateM("rates");
   // About (or the Save online sheet) opens once Settings has closed (with
   // its exit, and its Back entry gone), so its own entry lands where Back
@@ -541,6 +541,7 @@ function SettingsModal({ rates, setRates, tax, setTax, ratesHistory, setRatesHis
         <div style={{ display: tab === "theme" ? "block" : "none" }}><ThemeTab theme={theme} setTheme={setTheme} /></div>
         <div style={{ display: tab === "data" ? "block" : "none" }}>
           {cloud && <CloudCard cloud={cloud} onOpen={() => closeThen(onCloud)} />}
+          {reminders && <RemindersCard reminders={reminders} onCloud={() => closeThen(onCloud)} />}
           <DataTab onExport={onExport} onImport={onImport} onExportICS={onExportICS} onReset={onReset} online={!!cloud?.meta.user} />
         </div>
         <div style={{ borderTop: "1px solid var(--line-soft)", marginTop: 16, paddingTop: 12, textAlign: "center" }}>

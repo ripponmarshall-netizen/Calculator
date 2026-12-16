@@ -23,6 +23,11 @@
 
 const CLOUD_AUTH_URL = "https://ep-long-dust-be2qqxtg.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
 const CLOUD_DATA_URL = "https://ep-long-dust-be2qqxtg.apirest.c-9.us-east-2.aws.neon.tech/neondb/rest/v1";
+// Shift reminders (reminders.jsx): the sender's public key (VAPID, the half
+// push services check its notifications against), and its address, which
+// the app calls only for a test notification.
+const CLOUD_PUSH_KEY = "BA_GJgTHf-qGlYH7DwwZR88jPOOJdtfHXYkd1JDeO4B07Z9UFih1TjZt_dS9XYOVOhGYYgip5Ey4FBfk106Mszc";
+const CLOUD_PUSH_URL = "https://br-still-unit-beng8vy4-reminders.compute.c-9.us-east-2.aws.neon.tech/";
 // This device's link to the online copy (see blankCloudMeta). Kept apart
 // from nsc:v3 so a Backup file or a restore never carries it.
 const CLOUD_KEY = "nsc:cloud";
@@ -268,7 +273,19 @@ async function cloudSignUp(email, password) {
   return cloudAfterSignIn();
 }
 
+/* Things to finish while still signed in, before any sign-out (turning
+   shift reminders off). fn() is awaited; its errors are ignored. Returns a
+   function that removes it. */
+const cloudSignOutHooks = new Set();
+function cloudBeforeSignOut(fn) {
+  cloudSignOutHooks.add(fn);
+  return () => cloudSignOutHooks.delete(fn);
+}
+
 async function cloudSignOut() {
+  for (const fn of [...cloudSignOutHooks]) {
+    try { await fn(); } catch {}
+  }
   cloudJwt = null;
   try { await cloudAuth("/sign-out"); } catch {}
 }
@@ -344,12 +361,57 @@ async function cloudDeleteRow(uid) {
   await cloudData("/app_state?user_id=eq." + encodeURIComponent(uid), { method: "DELETE" });
 }
 
+/* ----- shift reminders -----
+   sub: { endpoint, p256dh, auth }, this phone's push subscription.
+   reminders: [{ at, title, body }]. Replaces this phone's reminders still to
+   come; resolves to how many are waiting. */
+async function cloudSyncReminders(sub, reminders) {
+  const n = await cloudData("/rpc/sync_shift_reminders", {
+    method: "POST",
+    body: { p_endpoint: sub.endpoint, p_p256dh: sub.p256dh, p_auth: sub.auth, p_reminders: reminders.map((r) => ({ at: r.at, title: r.title, body: r.body })) },
+  });
+  return Number(n) || 0;
+}
+/* Turn reminders off for one phone (its endpoint), or null: every phone of
+   this account. */
+async function cloudStopReminders(endpoint) {
+  await cloudData("/rpc/stop_shift_reminders", { method: "POST", body: { p_endpoint: endpoint || null } });
+}
+const CLOUD_TEST_MESSAGES = {
+  "not-found": "This phone's reminders aren't saved online yet. Try again in a moment.",
+  "too-soon": "A test went out less than a minute ago. Wait a minute and try again.",
+  gone: "This phone's notification link has ended. Turn reminders off and on again.",
+  push: "The phone's notification service didn't take the test. Try again later.",
+};
+/* Ask the sender for a test notification to this phone. */
+async function cloudTestReminder(endpoint, retried) {
+  const token = await cloudToken();
+  let res;
+  try {
+    res = await fetch(CLOUD_PUSH_URL, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint }),
+    });
+  } catch {
+    throw new CloudError("offline", CLOUD_OFFLINE);
+  }
+  if (res.status === 401 && !retried) { cloudJwt = null; return cloudTestReminder(endpoint, true); }
+  const json = await cloudReadJson(res);
+  if (!res.ok) {
+    const code = res.status === 401 ? "signed-out" : (json && json.error) || "http";
+    throw new CloudError(code, code === "signed-out" ? CLOUD_SIGNED_OUT : CLOUD_TEST_MESSAGES[code] || `Couldn't send a test (${res.status}). Try again.`, res.status);
+  }
+  return json;
+}
+
 const _cloudExports = {
-  CLOUD_AUTH_URL, CLOUD_DATA_URL, CLOUD_KEY, CLOUD_MIN_PASSWORD, CloudError,
+  CLOUD_AUTH_URL, CLOUD_DATA_URL, CLOUD_PUSH_KEY, CLOUD_PUSH_URL, CLOUD_KEY, CLOUD_MIN_PASSWORD, CloudError,
   blankCloudMeta, loadCloudMeta, saveCloudMeta,
   stableJson, hashText, isBlankState, cloudSummary, syncPlan, cloudDeviceName, cloudAgo, cloudJwtExp,
-  cloudSession, cloudSignIn, cloudSignUp, cloudSignOut, cloudRequestReset, cloudResetPassword,
+  cloudSession, cloudSignIn, cloudSignUp, cloudSignOut, cloudBeforeSignOut, cloudRequestReset, cloudResetPassword,
   cloudGetRow, cloudInsertRow, cloudUpdateRow, cloudDeleteRow,
+  cloudSyncReminders, cloudStopReminders, cloudTestReminder,
 };
 if (typeof window !== "undefined") Object.assign(window, _cloudExports);
 if (typeof module !== "undefined" && module.exports) module.exports = _cloudExports;
