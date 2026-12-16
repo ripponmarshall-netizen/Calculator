@@ -180,7 +180,7 @@ const DEFAULT_RATES = {
 };
 const STORAGE = "nsc:v3";
 // Shown in the footer on every screen. Bump with each release (see README).
-const APP_VERSION = "3.36";
+const APP_VERSION = "3.37";
 // One credit line and contact address, shared by every footer and About.
 const APP_CREDIT = "Workflow Coaching and Optimisation · Portland Division";
 const CONTACT_EMAIL = "ripponmarshall@yahoo.com";
@@ -319,11 +319,34 @@ function holidaysInPeriod(period) {
   return out.sort((a, b) => a.date - b.date);
 }
 
-/* ----- format ----- */
+/* ----- format -----
+   Building an Intl formatter is slow, and toLocaleString with options builds
+   a new one on every call (about 17µs, against 0.4µs to reuse one): a screen
+   formats hundreds of amounts and dates per render. So each locale and set
+   of options gets one formatter, built the first time it's needed. The
+   output is exactly what toLocaleString / toLocaleDateString give. */
+const _formatters = new Map();
+const formatter = (Kind, locale, opts) => {
+  const key = Kind.name + "|" + locale + "|" + JSON.stringify(opts || {});
+  let f = _formatters.get(key);
+  if (!f) {
+    f = new Kind(locale, opts);
+    _formatters.set(key, f);
+  }
+  return f;
+};
+// n.toLocaleString("en-JM", { minimumFractionDigits: min, maximumFractionDigits: max })
+const numFmt = (n, min, max) =>
+  formatter(Intl.NumberFormat, "en-JM", { minimumFractionDigits: min, maximumFractionDigits: max }).format(n);
+// d.toLocaleDateString(locale, opts) (or toLocaleString / toLocaleTimeString,
+// as the options ask for). An invalid date reads "Invalid Date", as there,
+// where Intl would throw.
+const fmtDate = (d, opts, locale = "en-US") =>
+  isNaN(d) ? "Invalid Date" : formatter(Intl.DateTimeFormat, locale, opts).format(d);
 // Negative amounts read "−$500.00" (not "$-500.00"), e.g. pay-slip variances.
 const fmt = (n) => {
   const v = Number(n) || 0;
-  const s = "$" + Math.abs(v).toLocaleString("en-JM", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const s = "$" + numFmt(Math.abs(v), 2, 2);
   return v < 0 && s !== "$0.00" ? "−" + s : s;
 };
 /* Short money for chart labels: $950, $1.5k, $541.0k, $2.61M. A year's
@@ -333,22 +356,22 @@ const fmtShort = (n) => {
   const v = Number(n) || 0;
   const a = Math.abs(v);
   const s = a >= 999950
-    ? "$" + (a / 1e6).toLocaleString("en-JM", { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + "M"
+    ? "$" + numFmt(a / 1e6, 1, 2) + "M"
     : a >= 999.5
-    ? "$" + (a / 1000).toLocaleString("en-JM", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "k"
-    : "$" + a.toLocaleString("en-JM", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    ? "$" + numFmt(a / 1000, 1, 1) + "k"
+    : "$" + numFmt(a, 0, 0);
   return v < 0 && s !== "$0" ? "−" + s : s;
 };
-const fmtH = (n) => (Number(n) || 0).toLocaleString("en-JM", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtH = (n) => numFmt(Number(n) || 0, 2, 2);
 /* Hours without trailing zeros: 183, 7.5, 183.33. */
-const fmtH0 = (n) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("en-JM", { maximumFractionDigits: 2 });
+const fmtH0 = (n) => numFmt(Math.round((Number(n) || 0) * 100) / 100, 0, 2);
 /* Hours as whole hours and minutes: 16h 40m, 9h, 45m, 0m. The space is a
    no-break space, so a value never splits across two lines. */
 function fmtHM(n) {
   const m = Math.max(0, Math.round((Number(n) || 0) * 60));
   const h = Math.floor(m / 60), r = m % 60;
   if (!h) return `${r}m`;
-  return h.toLocaleString("en-JM") + "h" + (r ? `\u00a0${r}m` : "");
+  return numFmt(h, 0, 3) + "h" + (r ? `\u00a0${r}m` : "");
 }
 /* The same, compact for a calendar cell: 13h40, 7h05, 9h, 45m. Minutes
    keep two digits, or 7h 5m would read as 7h5 (like 7h50). */
@@ -1792,7 +1815,7 @@ const _exports = {
   pad, ymd, fromYmd, effDate, addDays, sameDay, monthName, monthNameLong,
   periodFor, shiftPeriod, periodLabel, periodKey, periodDays,
   easterSunday, jamaicaHolidays, holidayName, isJamaicaHoliday, holidaysInPeriod,
-  fmt, fmtShort, fmtH, fmtH0, fmtHM, fmtHMc, fmtDur, OT_UNITS, inMinutes, summaryText,
+  numFmt, fmtDate, fmt, fmtShort, fmtH, fmtH0, fmtHM, fmtHMc, fmtDur, OT_UNITS, inMinutes, summaryText,
   blankDay, sanitizeEntries, clearPeriodEntries, autofillPattern, aggregate,
   rotationEntries, planEntries, totalsError, totalsEntries, fillDays, mergePeriodFill,
   ROTATION_SLOTS, rotationSlot, extraShiftKeys, rotationStats, am7InPeriod,

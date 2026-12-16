@@ -176,41 +176,244 @@ function prefersReducedMotion() {
   );
 }
 
+/* withTransition(kind, update, after) — runs a change of screen or period
+   as a View Transition (Safari 18+, Chrome 111+): the browser keeps a
+   picture of the old page, React commits the new one at once (flushSync),
+   and the two are animated across on the GPU, the old one leaving as the
+   new one arrives. The header and tab bar stay put (styles.css). `kind`
+   sets html[data-vt] for the direction: tab-forward / tab-back (in tab
+   order), period-next / period-prev. after() runs once the new page is in
+   (App settles entrance animations there). Elsewhere, with reduced motion,
+   or while the app is still opening, it's a plain state change. */
+function withTransition(kind, update, after) {
+  const doc = document;
+  const root = doc.documentElement;
+  if (!doc.startViewTransition || prefersReducedMotion() || root.classList.contains("nsc-booting")) {
+    update();
+    return;
+  }
+  root.dataset.vt = kind;
+  let vt;
+  try {
+    vt = doc.startViewTransition(() => {
+      ReactDOM.flushSync(update);
+      if (after) after();
+    });
+  } catch (e) {
+    delete root.dataset.vt;
+    update();
+    return;
+  }
+  vt.finished.finally(() => {
+    if (root.dataset.vt === kind) delete root.dataset.vt;
+  });
+}
+
+/* Haptic ticks for a few deliberate actions (a shift ticked, a result
+   saved, a period swiped). Android has navigator.vibrate: tick(). Safari on
+   iPhone has no vibrate, but its native switch (<input type=checkbox
+   switch>, Safari 17.4+) clicks when it's toggled by a real tap. <Haptic />
+   goes inside a button and lays an invisible label over it that hands the
+   tap to a hidden switch, so the button's own tap gives the click. A click
+   from script doesn't count on current iOS, so a swipe has no tick there.
+   The technique is the ios-haptics library's (MIT). The button needs
+   position: relative. Verify on a device: Apple doesn't document it. */
+const IOS_TOUCH = typeof navigator !== "undefined"
+  && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+function tick(ms = 8) {
+  try { if (!IOS_TOUCH && navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* not allowed yet */ }
+}
+function Haptic() {
+  if (!IOS_TOUCH) return null;
+  return (
+    <label aria-hidden="true" className="nsc-haptic">
+      <input type="checkbox" switch="" tabIndex={-1} onClick={(e) => e.stopPropagation()} />
+    </label>
+  );
+}
+
+/* useSwipePeriod — a sideways swipe on the element steps the pay period:
+   left for the next one, right for the one before, like turning a page.
+   The element follows the finger (damped) and, past a threshold or on a
+   quick flick, hands over to the period's view transition with the element
+   still where the finger left it (onShift(dir, reset) puts it back as the
+   new period goes in). Otherwise it springs back. Touch and pen only; a
+   drag that starts mostly up or down is the page's scroll (the element has
+   touch-action: pan-y), and one from the screen's edges is the phone's own
+   back gesture. A tap that ends a swipe doesn't also press a button. */
+function useSwipePeriod(onShift) {
+  const ref = useRefC(null);
+  const cb = useRefC(onShift);
+  cb.current = onShift;
+  useEffectC(() => {
+    const el = ref.current;
+    if (!el) return;
+    let s = null;
+    let swallow = false;
+    // The card clips its contents while they're off centre, so the period
+    // slides under its edge instead of over it.
+    const box = el.parentElement;
+    let unclip = 0;
+    const place = (dx, spring) => {
+      clearTimeout(unclip);
+      el.style.transition = spring ? "transform 0.4s var(--ease-snappy), opacity 0.4s var(--ease-snappy)" : "none";
+      el.style.transform = dx ? `translate3d(${dx}px, 0, 0)` : "";
+      el.style.opacity = dx ? String(1 - Math.min(Math.abs(dx) / 260, 0.3)) : "";
+      if (dx) box.style.overflow = "hidden";
+      else if (spring) unclip = setTimeout(() => { box.style.overflow = ""; }, 420);
+      else box.style.overflow = "";
+    };
+    const down = (e) => {
+      swallow = false;
+      if (s || e.pointerType === "mouse" || !e.isPrimary) return;
+      if (e.clientX < 24 || e.clientX > window.innerWidth - 24) return;
+      if (e.target.closest?.("input, textarea, select, [data-noswipe]")) return;
+      s = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, vx: 0, t: e.timeStamp, axis: null };
+    };
+    const move = (e) => {
+      if (!s || e.pointerId !== s.id) return;
+      const dx = e.clientX - s.x, dy = e.clientY - s.y;
+      if (!s.axis) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        s.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
+        if (s.axis === "y") { s = null; return; }
+        try { el.setPointerCapture(e.pointerId); } catch (err) { /* already released */ }
+      }
+      const dt = Math.max(1, e.timeStamp - s.t);
+      s.vx = s.vx * 0.5 + ((dx - s.dx) / dt) * 0.5;
+      s.dx = dx;
+      s.t = e.timeStamp;
+      // Damped, so it reads as "this pulls the page", not "this moves the card".
+      place(dx * 0.42 / (1 + Math.abs(dx) / 600));
+    };
+    const up = (e) => {
+      if (!s || e.pointerId !== s.id) return;
+      const st = s;
+      s = null;
+      if (st.axis !== "x") return;
+      swallow = true;
+      const far = Math.abs(st.dx) > 72;
+      const flick = Math.abs(st.dx) > 28 && Math.abs(st.vx) > 0.45 && Math.sign(st.vx) === Math.sign(st.dx);
+      if (e.type === "pointerup" && (far || flick)) {
+        tick(10);
+        cb.current(st.dx < 0 ? 1 : -1, () => place(0, false));
+      } else {
+        place(0, true);
+      }
+    };
+    const click = (e) => {
+      if (!swallow) return;
+      swallow = false;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    el.addEventListener("click", click, true);
+    return () => {
+      clearTimeout(unclip);
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      el.removeEventListener("click", click, true);
+    };
+  }, []);
+  return ref;
+}
+
+/* usePauseCommit — for fields whose value feeds every total in the app:
+   the field shows each keystroke at once, but the change reaches the app
+   (and every total is worked out again) only once typing pauses, when the
+   field's screen closes, or on flush(). later(key, fn) queues fn as the
+   commit for that field, replacing one already waiting. */
+function usePauseCommit(ms = 250) {
+  const api = useRefC(null);
+  if (!api.current) {
+    let queue = new Map();
+    let timer = 0;
+    const flush = () => {
+      clearTimeout(timer);
+      const q = queue;
+      queue = new Map();
+      q.forEach((fn) => fn());
+    };
+    api.current = {
+      later: (key, fn) => {
+        queue.set(key, fn);
+        clearTimeout(timer);
+        timer = setTimeout(flush, ms);
+      },
+      pending: () => queue.size > 0,
+      flush,
+    };
+  }
+  // Closing never drops an edit: what's waiting is committed on the way out.
+  useEffectC(() => api.current.flush, []);
+  return api.current;
+}
+
+/* Count-ups from `from` (usually 0) play the first time a screen is seen
+   in a session, so a screen arrives with its totals running up; coming back
+   to it shows them as they are (a count every visit would hold the numbers
+   back from being read for most of a second, every time). App sets
+   `screen`; the numbers mounting within a moment of a screen's first look
+   all count. */
+const countUp = { screen: "home", seen: {} };
+function countUpNow() {
+  const now = performance.now();
+  if (countUp.seen[countUp.screen] == null) countUp.seen[countUp.screen] = now;
+  return now - countUp.seen[countUp.screen] < 1500;
+}
+
 /* AnimatedNumber — count to the target like a critically damped spring:
    it moves fastest at the start and eases onto the value without passing
-   it (an overshoot would flash a wrong amount of money).
-   `from` counts up on mount (e.g. from 0); without it the first render shows
-   the value as is and only later changes animate. */
+   it (an overshoot would flash a wrong amount of money). Later changes
+   count from wherever the number is.
+   Each frame writes the text straight into the page rather than through
+   React: a count is many frames, and a render per frame (for every number
+   counting at once) was most of the cost of opening a screen. */
 function AnimatedNumber({ value, format, durationMs = 350, from }) {
-  const [display, setDisplay] = useStateC(from ?? value);
-  const fromRef = useRefC(from ?? value);
-  const startRef = useRefC(null);
-  const rafRef = useRefC(null);
-  useEffectC(() => {
-    // Nothing to count (e.g. mounting without `from`): skip the frames.
-    if (prefersReducedMotion() || display === value) { setDisplay(value); return; }
-    fromRef.current = display;
-    startRef.current = performance.now();
-    const to = value;
-    const from = fromRef.current;
+  const ref = useRefC(null);
+  // What's on screen now; null until the first count is set up.
+  const shown = useRefC(null);
+  const raf = useRefC(0);
+  // Before paint, so a count's first frame is never the final value.
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    const put = (v) => {
+      shown.current = v;
+      // Into React's own text node, so React keeps track of it.
+      if (el && el.firstChild) el.firstChild.nodeValue = format(v);
+    };
+    const start = shown.current != null ? shown.current : from != null && countUpNow() ? from : value;
+    cancelAnimationFrame(raf.current);
+    if (prefersReducedMotion() || start === value) { put(value); return; }
+    put(start);
+    let t0 = null;
     const tick = (now) => {
       // On launch the screen mounts under the loading screen (index.html):
       // hold the count until the page comes in, so it plays where it's seen.
-      if (document.documentElement.classList.contains("nsc-booting")) {
-        startRef.current = now;
-        rafRef.current = requestAnimationFrame(tick);
+      if (t0 == null || document.documentElement.classList.contains("nsc-booting")) {
+        t0 = now;
+        raf.current = requestAnimationFrame(tick);
         return;
       }
-      const t = Math.min(1, (now - startRef.current) / durationMs);
+      const t = Math.min(1, (now - t0) / durationMs);
       // x(t) = 1 − (1 + ωt)·e^(−ωt), scaled so it's settled by t = 1.
       const eased = t >= 1 ? 1 : 1 - (1 + 7 * t) * Math.exp(-7 * t);
-      setDisplay(from + (to - from) * eased);
-      if (t < 1) rafRef.current = requestAnimationFrame(tick);
+      put(start + (value - start) * eased);
+      if (t < 1) raf.current = requestAnimationFrame(tick);
     };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
+    raf.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf.current);
   }, [value]);
-  return <span className="mono">{format(display)}</span>;
+  // React's own text is always the target; the frames above overwrite it
+  // while counting. A re-render with the same value changes nothing, so
+  // it never interrupts a count.
+  return <span ref={ref} className="mono">{format(value)}</span>;
 }
 
 /* ChartTip — the one hover/focus readout for History's charts. Value first
@@ -798,7 +1001,7 @@ function netApplies(t, tx) {
    already saved. status: { state: "none" | "saved" | "changed", at } */
 function SaveRow({ status, onSave, onCopy }) {
   const state = status?.state || "none";
-  const when = status?.at ? new Date(status.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+  const when = status?.at ? fmtDate(new Date(status.at), { month: "short", day: "numeric" }) : "";
   const save = () => {
     // Re-saving an unchanged result would only move its "saved on" date.
     if (state === "saved") { showToast("Already saved to History"); return; }
@@ -811,7 +1014,7 @@ function SaveRow({ status, onSave, onCopy }) {
       {/* Side by side when both labels fit on one line; stacked on a
           narrow phone instead of wrapping each label onto two lines. */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
-        <button onClick={save} style={state === "saved" ? { ...ghostBtn(), color: "var(--ok)", fontWeight: 600 } : accentBtn()}>{label}</button>
+        <button onClick={() => { tick(); save(); }} style={{ ...(state === "saved" ? { ...ghostBtn(), color: "var(--ok)", fontWeight: 600 } : accentBtn()), position: "relative" }}>{label}<Haptic /></button>
         <button onClick={onCopy} style={ghostBtn()}>Copy summary</button>
       </div>
       {state !== "none" && (
@@ -1095,4 +1298,5 @@ Object.assign(window, {
   prefersReducedMotion, Collapse, showToast, ToastHost,
   askConfirm, ConfirmHost, DutySummary, totalLabel, netApplies, SaveRow, AppFooter, useJfbLogo, JfbLogo,
   copyText, downloadBlob, shareApp,
+  withTransition, usePauseCommit, tick, Haptic, useSwipePeriod,
 });

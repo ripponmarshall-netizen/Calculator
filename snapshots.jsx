@@ -222,7 +222,7 @@ function SnapRow({ snap, delta, onOpen, onDelete }) {
             }}>Pay slip ✓</span>}
           </div>
           <div style={{ fontSize: 12, color: "var(--ink-faint)", marginTop: 2 }}>
-            Saved {new Date(snap.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} · {snap.mode === "advanced" ? "Taxi varies" : snap.basicDistance === "L" ? "Long taxi" : "Short taxi"}
+            Saved {fmtDate(new Date(snap.at), { month: "short", day: "numeric", year: "numeric" })} · {snap.mode === "advanced" ? "Taxi varies" : snap.basicDistance === "L" ? "Long taxi" : "Short taxi"}
             {Number(t.extraShifts) > 0 && <> · <span className="mono" style={{ color: "var(--extra)", fontWeight: 600 }}>{Number(t.extraShifts)} extra</span></>}
           </div>
         </div>
@@ -283,7 +283,7 @@ function SnapshotDetail({ snap, theme, onClose, onReconcile }) {
   return (
     <ModalFrame dismiss={dismiss} sheet zIndex={80} maxWidth={540} label={`Saved result, ${snap.period}`}>
         <ModalHead eyebrow="Saved result" title={snap.period} onClose={close}>
-          <div className="mono" style={{ fontSize: 11, color: "var(--ink-faint)", marginTop: 2 }}>Saved {new Date(snap.at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>
+          <div className="mono" style={{ fontSize: 11, color: "var(--ink-faint)", marginTop: 2 }}>Saved {fmtDate(new Date(snap.at), { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>
         </ModalHead>
 
         <div style={{ marginBottom: 6 }}><SplitBar totals={t} height={8} delay={0.2} /></div>

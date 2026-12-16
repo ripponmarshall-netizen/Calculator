@@ -8,11 +8,11 @@
    Run from the repo root, with Playwright available:
      node scripts/screenshots.js
 
-   The app is served straight from this folder (no server needed). React
-   and Babel load from unpkg as usual; where unpkg can't be reached, point
-   NSC_LIBS at a folder holding react.production.min.js,
-   react-dom.production.min.js and babel.min.js (the same pinned versions
-   as index.html) and they're served from there.
+   The app is served straight from this folder (no server needed), React
+   included (vendor/). Babel loads from unpkg as usual, when the app has to
+   compile itself; where unpkg can't be reached, point NSC_LIBS at a folder
+   holding babel.min.js (the same pinned version as index.html) and it's
+   served from there.
 
    Re-run it after a visible change to a screen, then bump CACHE in sw.js. */
 "use strict";

@@ -48,7 +48,7 @@
   /* ----- one record sheet ----- */
   const num = (v) => {
     const n = Number(v) || 0;
-    return n.toLocaleString("en-JM", { maximumFractionDigits: 2 });
+    return H.numFmt(n, 0, 2);
   };
   // Hours in the unit the result was counted in (16.67 or 16h 40m).
   const hrs = (v, r) => (Number(v) > 0 ? (H.inMinutes(r) ? H.fmtHM(v) : H.fmtH0(v)) : "");

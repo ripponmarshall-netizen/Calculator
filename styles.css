@@ -1819,8 +1819,8 @@ input.nsc-switch:checked::before {
   width: 30px;
 }
 
-/* Home's facts under the total: small pills that wrap, each a value and
-   what it is, settling in one after another. */
+/* Home's two facts under the total (shifts, hours): small pills, each a
+   value and what it is, settling in one after the other. */
 .nsc-facts {
   display: flex;
   flex-wrap: wrap;
@@ -1841,15 +1841,89 @@ input.nsc-switch:checked::before {
 .nsc-fact:nth-child(2) {
   animation-delay: 40ms;
 }
-.nsc-fact:nth-child(3) {
-  animation-delay: 80ms;
+
+/* View transitions (withTransition in components.jsx): changing screen or
+   pay period. The browser keeps a picture of the old page and animates it
+   out as the new one comes in, on the GPU. The status strip, header and tab
+   bar are pictured on their own and stay put: only the new one shows, live
+   (the tab's pill slides across by itself), so nothing there doubles up.
+   Screens move a little in tab order; a period moves further, from the side
+   it's on. --vt-dx is how far the new page starts from its place. The old
+   page is gone (90ms) just as the new one starts to come in, so the two are
+   never seen through each other. */
+.nsc-statusbar {
+  view-transition-name: nsc-statusbar;
 }
-.nsc-fact:nth-child(n + 4) {
-  animation-delay: 120ms;
+.nsc-header {
+  view-transition-name: nsc-header;
 }
-.nsc-fact-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
+.nsc-tabbar {
+  view-transition-name: nsc-tabbar;
+}
+::view-transition-group(nsc-statusbar),
+::view-transition-group(nsc-header),
+::view-transition-group(nsc-tabbar),
+::view-transition-new(nsc-statusbar),
+::view-transition-new(nsc-header),
+::view-transition-new(nsc-tabbar) {
+  animation: none;
+}
+::view-transition-old(nsc-statusbar),
+::view-transition-old(nsc-header),
+::view-transition-old(nsc-tabbar) {
+  display: none;
+}
+:root[data-vt="tab-forward"] {
+  --vt-dx: 18px;
+}
+:root[data-vt="tab-back"] {
+  --vt-dx: -18px;
+}
+:root[data-vt="period-next"] {
+  --vt-dx: 56px;
+}
+:root[data-vt="period-prev"] {
+  --vt-dx: -56px;
+}
+::view-transition-old(root) {
+  animation: nscVtOut 0.09s ease-in both;
+}
+::view-transition-new(root) {
+  animation: nscVtIn 0.3s var(--ease-snappy) 0.07s both;
+}
+@keyframes nscVtOut {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--vt-dx, 0px) * -0.3));
+  }
+}
+@keyframes nscVtIn {
+  from {
+    opacity: 0;
+    transform: translateX(var(--vt-dx, 0px));
+  }
+}
+
+/* Period swipe area (useSwipePeriod): sideways drags reach the app, up and
+   down stay the page's scroll. */
+.nsc-swipe {
+  touch-action: pan-y;
+}
+
+/* <Haptic />: an invisible label over its button that forwards the tap to
+   a hidden native switch, which is what makes an iPhone click. */
+.nsc-haptic {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  cursor: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.nsc-haptic > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  visibility: hidden;
 }

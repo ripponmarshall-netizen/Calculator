@@ -9,6 +9,73 @@ const NAV_KEY = "nscView";
 // Screens a history entry can name. Anything else (an entry left by an older
 // version, say the Details screen Home has taken over) opens Home.
 const VIEWS = ["home", "crew", "history", "about"];
+// Their order left to right, so a change of screen slides the right way.
+const VIEW_ORDER = { home: 0, crew: 1, history: 2, about: 3 };
+const viewMove = (from, to) => ((VIEW_ORDER[to] || 0) >= (VIEW_ORDER[from] || 0) ? "tab-forward" : "tab-back");
+
+/* The screens, memoised: App re-renders for things that don't touch them (a
+   day or Settings opening, the floating total appearing on scroll), and a
+   screen re-renders only when one of its props changes. For that to hold,
+   handlers come from useHandlers, so they keep one identity. */
+const HomeScreen = React.memo(HomeView);
+const CrewScreen = React.memo(CrewView);
+const HistoryScreen = React.memo(SnapshotsView);
+const Footer = React.memo(AppFooter);
+const TaskbarMemo = React.memo(Taskbar);
+
+/* Entrance animations (cards rising, pills popping, calendar days
+   cascading in, bars drawing) play the first time a screen is seen in a
+   session. Coming back to a screen they're finished before its first paint,
+   so it's simply there, moved in by the view transition, rather than
+   assembling itself again: on Home that's over a hundred animations, every
+   visit, and the screen couldn't be read until they'd settled. Animations
+   that start later (a new pill, the calendar opening) still play. */
+const ENTRANCES = new Set(["nscRise", "nscPopIn", "nscCellIn", "nscRevealX", "nscSheen"]);
+function settleEntrances() {
+  if (!document.getAnimations) return;
+  for (const a of document.getAnimations()) {
+    const el = a.effect && a.effect.target;
+    if (ENTRANCES.has(a.animationName) && el && !el.closest(".nsc-dock, [role=dialog]")) {
+      try { a.finish(); } catch {}
+    }
+  }
+}
+
+/* useHandlers({ a: () => ..., ... }) — the same functions on every render
+   (so they don't count as changed props), each running the latest version
+   of its handler, with this render's state. Keys must stay the same. */
+function useHandlers(fns) {
+  const latest = useRef(fns);
+  latest.current = fns;
+  const stable = useRef(null);
+  if (!stable.current) {
+    stable.current = {};
+    for (const k of Object.keys(fns)) stable.current[k] = (...args) => latest.current[k](...args);
+  }
+  return stable.current;
+}
+
+/* Today's date key, which changes at midnight while the app is open (a night
+   shift crosses it) and when the app is brought back on a later day. The
+   memoised screens take it as a prop, so their "today" marks move on. */
+function useToday() {
+  const [today, setToday] = useState(() => ymd(new Date()));
+  useEffect(() => {
+    let timer = 0;
+    const check = () => {
+      setToday(ymd(new Date()));
+      const now = new Date();
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+      clearTimeout(timer);
+      timer = setTimeout(check, midnight - now);
+    };
+    check();
+    const onWake = () => { if (document.visibilityState === "visible") check(); };
+    document.addEventListener("visibilitychange", onWake);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", onWake); };
+  }, []);
+  return today;
+}
 
 function App() {
   // Read storage once on mount, not on every render (each read parses the
@@ -42,6 +109,7 @@ function App() {
   // Crew results saved to History, one per pay period.
   const [crewHistory, setCrewHistory] = useState(() => sanitizeCrewHistory(initial.crewHistory));
   const [openDay, setOpenDay] = useState(null);
+  const [quickDay, setQuickDay] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [autofillOpen, setAutofillOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -51,6 +119,9 @@ function App() {
   // Whether Home's own total is on screen: null until it has been measured,
   // so the floating total doesn't flash in on arrival.
   const [heroVisible, setHeroVisible] = useState(null);
+  const today = useToday();
+  // Which screen AnimatedNumber's first-look count-ups belong to.
+  countUp.screen = view;
 
   const period = useMemo(() => periodFor(fromYmd(periodAnchor)), [periodAnchor]);
   // A phone keeps an installed app suspended rather than closing it, so
@@ -82,7 +153,7 @@ function App() {
   const ratesEffectiveLabel = useMemo(() => {
     const e = rateEntryAt(period, ratesHistory);
     return e
-      ? "Rates effective " + effDate(e.effectiveFrom).toLocaleDateString("en-US", { month: "short", year: "numeric" })
+      ? "Rates effective " + fmtDate(effDate(e.effectiveFrom), { month: "short", year: "numeric" })
       : "Current rates";
   }, [ratesHistory, period]);
 
@@ -405,6 +476,10 @@ function App() {
   /* Screen navigation that keeps the phone's Back button inside the app:
      leaving Home pushes one history entry, moving between other screens
      replaces it, and returning Home pops it (so Back from Home exits). */
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  // Every change of screen goes through here (taps and the Back button).
+  const showView = (v) => withTransition(viewMove(viewRef.current, v), () => setView(v));
   const go = (v) => {
     // Tapping the screen you're on takes you back to its top.
     if (v === view) { window.scrollTo?.({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" }); return; }
@@ -412,14 +487,14 @@ function App() {
     const onStack = h?.state && h.state[NAV_KEY] && h.state[NAV_KEY] !== "home";
     if (v === "home") {
       if (onStack) { h.back(); return; } // popstate below sets the view
-      setView("home");
+      showView("home");
       return;
     }
     try {
       if (onStack) h.replaceState({ [NAV_KEY]: v }, "");
       else h.pushState({ [NAV_KEY]: v }, "");
     } catch {}
-    setView(v);
+    showView(v);
   };
   useEffect(() => {
     try {
@@ -430,7 +505,8 @@ function App() {
     } catch {}
     const onPop = (e) => {
       const v = e.state && e.state[NAV_KEY];
-      setView(VIEWS.includes(v) ? v : "home");
+      const next = VIEWS.includes(v) ? v : "home";
+      if (next !== viewRef.current) showView(next);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -438,7 +514,12 @@ function App() {
   // Each screen opens at its top, not at the scroll position the last
   // screen was left at.
   // Before paint, so the new screen never flashes at the old offset.
-  React.useLayoutEffect(() => { window.scrollTo?.(0, 0); }, [view]);
+  const seenViews = useRef(new Set());
+  React.useLayoutEffect(() => {
+    window.scrollTo?.(0, 0);
+    if (seenViews.current.has(view)) settleEntrances();
+    else seenViews.current.add(view);
+  }, [view]);
   // A side column is pinned on wide screens only while all of it fits
   // between the header and the tab bar. A taller one (the calendar on an
   // iPad turned sideways) scrolls with the page, or its last rows would sit
@@ -519,16 +600,55 @@ function App() {
     totalChipRef.current.classList.add("flash");
   };
 
+  const h = useHandlers({
+    go,
+    home: () => go("home"),
+    about: () => go("about"),
+    openSettings: () => setSettingsOpen(true),
+    openDay: (d) => setOpenDay(ymd(d)),
+    // The new period slides in from the side it's on; its calendar is
+    // simply there (settled), as the slide already brings it in.
+    // then() runs with the new period's render (a swiped card puts itself
+    // back there, so the slide starts from where the finger left it).
+    shiftPeriod: (d, then) => withTransition(
+      d > 0 ? "period-next" : "period-prev",
+      () => { setPeriodAnchor(ymd(shiftPeriod(period, d).start)); if (typeof then === "function") then(); },
+      settleEntrances,
+    ),
+    // An empty day on Home's calendar: add a shift in one more tap.
+    quickAdd: (d) => setQuickDay(ymd(d)),
+    apply: applySimpleSetup,
+    autofill: () => setAutofillOpen(true),
+    templates: () => setTemplatesOpen(true),
+    clearRotation: () => {
+      const prev = rotations;
+      setRotations((r) => setRotationFrom(r, period, null));
+      showToast("Rotation stopped from this period on. Your shifts are unchanged.", { action: { label: "Undo", onClick: () => setRotations(prev) } });
+    },
+    distance: setDistanceChoice,
+    saveSnapshot,
+    copySummary,
+    copyDay,
+    pasteDay,
+    cancelCopy,
+    saveCrew,
+    deleteCrewSave,
+    deleteSnapshot,
+    clearSnapshots,
+    reconcile: (snap) => setReconcileTarget(snap),
+  });
+
   return (
     <div data-screen-label={view === "history" ? "History" : view === "about" ? "About" : view === "crew" ? "Watch" : "Home"}
          style={{ paddingBottom: `calc(130px + var(--safe-bottom))` }}>
       <Header onSettings={() => setSettingsOpen(true)} cloud={cloud} onCloud={openCloud} />
 
       {view === "home" && (
-        <HomeView
+        <HomeScreen
+          today={today}
           period={period} entries={entries} mode={mode}
           basePay={basePay} setBasePay={setBasePay}
-          basicDistance={basicDistance} defaultDist={defaultDist} onDistance={setDistanceChoice}
+          basicDistance={basicDistance} defaultDist={defaultDist} onDistance={h.distance}
           counts={counts} setCounts={setCounts}
           totals={totals} tax={tax} rates={calcRates}
           ratesEffective={ratesEffectiveLabel}
@@ -538,47 +658,45 @@ function App() {
           clipboard={clipboard}
           onWizardChange={setWizardOpen}
           onHeroVisible={setHeroVisible}
-          onOpenDay={(d) => setOpenDay(ymd(d))}
-          onShiftPeriod={(d) => setPeriodAnchor(ymd(shiftPeriod(period, d).start))}
-          onApply={applySimpleSetup}
-          onAutofill={() => setAutofillOpen(true)}
-          onTemplates={() => setTemplatesOpen(true)}
-          onClearRotation={() => {
-            const prev = rotations;
-            setRotations((r) => setRotationFrom(r, period, null));
-            showToast("Rotation stopped from this period on. Your shifts are unchanged.", { action: { label: "Undo", onClick: () => setRotations(prev) } });
-          }}
-          onSaveSnapshot={saveSnapshot}
-          onCopyShare={copySummary}
-          onOpenSettings={() => setSettingsOpen(true)}
-          copyDay={copyDay}
-          pasteDay={pasteDay}
-          cancelCopy={cancelCopy}
+          onOpenDay={h.openDay}
+          onQuickAdd={h.quickAdd}
+          onShiftPeriod={h.shiftPeriod}
+          onApply={h.apply}
+          onAutofill={h.autofill}
+          onTemplates={h.templates}
+          onClearRotation={h.clearRotation}
+          onSaveSnapshot={h.saveSnapshot}
+          onCopyShare={h.copySummary}
+          onOpenSettings={h.openSettings}
+          copyDay={h.copyDay}
+          pasteDay={h.pasteDay}
+          cancelCopy={h.cancelCopy}
         />
       )}
 
       {view === "crew" && (
-        <CrewView
+        <CrewScreen
+          today={today}
           period={period}
           crew={crew} setCrew={setCrew}
           myEntries={entries} myRotation={rotations}
           rates={calcRates} tax={tax}
           saved={crewHistory.find((s) => s.periodKey === periodKey(period))}
-          onSave={saveCrew}
-          onShiftPeriod={(d) => setPeriodAnchor(ymd(shiftPeriod(period, d).start))}
+          onSave={h.saveCrew}
+          onShiftPeriod={h.shiftPeriod}
         />
       )}
 
       {view === "history" && (
-        <SnapshotsView
+        <HistoryScreen
           snapshots={snapshots}
           crewHistory={crewHistory}
-          onDeleteCrew={deleteCrewSave}
+          onDeleteCrew={h.deleteCrewSave}
           theme={theme}
-          onDelete={deleteSnapshot}
-          onClear={clearSnapshots}
-          onBack={() => go("home")}
-          onReconcile={(snap) => setReconcileTarget(snap)}
+          onDelete={h.deleteSnapshot}
+          onClear={h.clearSnapshots}
+          onBack={h.home}
+          onReconcile={h.reconcile}
         />
       )}
 
@@ -587,21 +705,21 @@ function App() {
       {/* One footnote for every screen (hidden while Home setup is open, so
           the wizard's bottom bar stays the last thing on screen). */}
       {!(view === "home" && wizardOpen) && (
-        <AppFooter
+        <Footer
           ratesEffective={view === "about" ? null : ratesEffectiveLabel}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onAbout={view === "about" ? null : () => go("about")}
+          onOpenSettings={h.openSettings}
+          onAbout={view === "about" ? null : h.about}
         />
       )}
 
-      {!(view === "home" && wizardOpen) && <Taskbar
+      {!(view === "home" && wizardOpen) && <TaskbarMemo
         activeTab={view}
-        onTab={go}
+        onTab={h.go}
         total={totals.grand}
         totalShort={totalLabel(totals, true)}
         totalSlot={view === "home"}
         showTotal={view === "home" && heroVisible === false}
-        onTotal={() => go("home")}
+        onTotal={h.home}
         hasInputs={totals.totalHours > 0}
         snapshotCount={snapshots.length + crewHistory.length}
         totalChipRef={totalChipRef}
@@ -623,6 +741,18 @@ function App() {
             setEntries((p) => { const n = { ...p }; delete n[key]; return n; });
             if (hasShifts(prev)) showToast("Day cleared", { action: { label: "Undo", onClick: () => setEntries((p) => ({ ...p, [key]: prev })) } });
           }}
+        />
+      )}
+
+      {quickDay && (
+        <QuickAddSheet
+          dayKey={quickDay}
+          entry={entries[quickDay] || blankDay()}
+          slot={rotationSlot(quickDay, rotations)}
+          defaultDist={mode === "advanced" ? defaultDist : basicDistance}
+          onAdd={(updater) => setEntry(quickDay, updater)}
+          onUndo={(key, prev) => setEntries((p) => { const n = { ...p }; if (prev) n[key] = prev; else delete n[key]; return n; })}
+          onClose={(more) => { const key = quickDay; setQuickDay(null); if (more) setOpenDay(key); }}
         />
       )}
 
@@ -789,7 +919,8 @@ function AboutView({ onBack, rates }) {
 
         <GuideSection id="shifts" open={openGuide} onToggle={toggle} title="Logging shifts day by day" detail="The calendar on Home">
           <GuideSteps steps={[
-            <>{b("Tap a day")} to open it, then tick 7AM, 3PM, 10PM or {b("Straight Day")} (8:30AM to 4:30PM). Ticking again takes the shift off. The arrows beside {b("Done")} step to the day before or after, so you can go through the period without closing it.</>,
+            <>{b("Tap an empty day")} and pick the shift: 7AM, 3PM, 10PM or {b("Straight Day")} (8:30AM to 4:30PM). It's in, marked extra if your rotation has you off. {b("More options")} there opens the full day.</>,
+            <>{b("Tap a day with shifts")} to open it, then tick or untick a shift. Ticking again takes the shift off. The arrows beside {b("Done")} step to the day before or after, so you can go through the period without closing it.</>,
             <>Worked fewer hours? Type them under the shift. Blank means the standard hours (7AM 8h, 3PM 7h, 10PM 9h across midnight, Straight Day 8h). Stayed on after a Straight Day? Type it under {b("Overtime after 4:30PM")}.</>,
             <>{b("Overtime shift")} under each shift says whether it's overtime (extra). It starts from your rotation: a shift outside it is overtime. Switch it off for a shift that isn't (or on, for one that is).</>,
             <>{b("Duty → Change")} marks a shift as orderly, exchange for, leave (VL, DL, SL, TO) or exchange leave. See {b("Shift labels")} below for what each does to your pay.</>,

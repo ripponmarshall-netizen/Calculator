@@ -37,7 +37,7 @@ function DayModal({ dayKey, entry: liveEntry, mode, slot, defaultDist, onClose, 
     return () => el.removeEventListener("keydown", onKey);
   }, [onPrev, onNext]);
   return (
-    <ModalFrame dismiss={dismiss} sheet zIndex={60} maxWidth={540} label={`Edit ${fromYmd(dayKey).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}`} style={{ "--modal-pad": "16px" }}>
+    <ModalFrame dismiss={dismiss} sheet zIndex={60} maxWidth={540} label={`Edit ${fmtDate(fromYmd(dayKey), { weekday: "long", month: "long", day: "numeric" })}`} style={{ "--modal-pad": "16px" }}>
       <div key={dayKey} className={"nsc-day-swap" + (dir.current > 0 ? " from-next" : dir.current < 0 ? " from-prev" : "")}>
         <DayEditor dayKey={dayKey} entry={entry} mode={mode} slot={slot} defaultDist={defaultDist} onChange={onChange} close={close} />
       </div>
@@ -60,6 +60,72 @@ function DayModal({ dayKey, entry: liveEntry, mode, slot, defaultDist, onClose, 
   );
 }
 
+/* QuickAddSheet — a tap on an empty day on Home's calendar. Most often
+   that's an extra shift to log, so the day's four shifts are big buttons:
+   one tap adds it (marked extra when the rotation has the day off or
+   another shift, as in the day editor) and closes, with Undo. More options
+   opens the full day editor (hours, leave, taxi, holiday). */
+function QuickAddSheet({ dayKey, entry, slot, defaultDist, onAdd, onUndo, onClose }) {
+  const more = React.useRef(false);
+  const dismiss = useModalDismiss(() => onClose(more.current));
+  const { close } = dismiss;
+  const date = fromYmd(dayKey);
+  const holName = holidayName(date);
+  const title = fmtDate(date, { weekday: "long", month: "long", day: "numeric" });
+  const added = (k) => toggleShift(entry, k, defaultDist);
+  const add = (k) => {
+    if (dismiss.closing) return;
+    const before = hasShifts(entry) || entry.holiday != null ? entry : null;
+    const extra = isOvertimeShift(added(k), k, slot);
+    onAdd((e) => toggleShift(e, k, defaultDist));
+    tick();
+    showToast(`${extra ? "Extra " : ""}${SHIFT_LABEL[k]} added on ${fmtDate(date, { weekday: "short", month: "short", day: "numeric" })}`, {
+      action: { label: "Undo", onClick: () => onUndo(dayKey, before) },
+    });
+    close();
+  };
+  return (
+    <ModalFrame dismiss={dismiss} sheet zIndex={60} maxWidth={540} label={`Add a shift on ${title}`} style={{ "--modal-pad": "16px" }}>
+      <ModalHead eyebrow="Add a shift" title={title} onClose={close}>
+        {holName && <div style={{ fontSize: 12.5, color: "var(--holiday)", marginTop: 2 }}>● {holName}</div>}
+        {slot && (
+          <div style={{ fontSize: 12.5, color: "var(--ink-dim)", marginTop: 4 }}>
+            {slot === "off"
+              ? <>Off day in your rotation, so a shift here is <span style={{ color: "var(--extra)", fontWeight: 600 }}>extra</span></>
+              : <>Rotation: <span style={{ color: "var(--ink)", fontWeight: 600 }}>{SHIFT_LABEL[slot]} day</span></>}
+          </div>
+        )}
+      </ModalHead>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        {DAY_SHIFTS.map((sh) => {
+          const extra = isOvertimeShift(added(sh.k), sh.k, slot);
+          return (
+            <button key={sh.k} onClick={() => add(sh.k)} aria-label={`Add ${extra ? "an extra" : "a"} ${SHIFT_LABEL[sh.k]} shift`} style={{
+              position: "relative", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 5,
+              minHeight: 74, padding: "13px 14px 12px", borderRadius: 14, textAlign: "left", cursor: "pointer", fontFamily: "inherit",
+              background: `color-mix(in oklab, ${sh.color} 9%, var(--bg-2))`,
+              border: `1px solid color-mix(in oklab, ${sh.color} 32%, var(--line-soft))`,
+              color: "var(--ink)", transition: "background 0.18s, var(--press)",
+            }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span aria-hidden style={{ width: 9, height: 9, borderRadius: 3, background: sh.color, flexShrink: 0 }} />
+                <span style={{ fontSize: 15.5, fontWeight: 600, whiteSpace: "nowrap" }}>{SHIFT_LABEL[sh.k]}</span>
+              </span>
+              <span style={{ fontSize: 12, color: "var(--ink-dim)", lineHeight: 1.35 }}>
+                {sh.hours}{extra && <> · <span style={{ color: "var(--extra)", fontWeight: 600 }}>extra</span></>}
+              </span>
+              <Haptic />
+            </button>
+          );
+        })}
+      </div>
+      <button onClick={() => { more.current = true; close(); }} style={{ ...ghostBtn(), width: "100%", marginTop: 12, minHeight: 44 }}>
+        More options <span style={{ color: "var(--ink-faint)", fontWeight: 400 }}>· hours, leave, holiday</span>
+      </button>
+    </ModalFrame>
+  );
+}
+
 /* One day's rows in the day editor: its shifts, then its public holiday
    setting. Keyed by the day, so stepping to another day starts its folds
    afresh. */
@@ -77,6 +143,7 @@ function DayEditor({ dayKey, entry, mode, slot, defaultDist, onChange, close }) 
     const clash = before[k] ? [] : clashingShifts(before, k);
     const trims = !before[k] && k === "pm10" && before.sd && Number(before.sdOt) > SD_OT_BEFORE_PM10;
     onChange((e) => toggleShift(e, k, defaultDist));
+    tick();
     const notes = [];
     if (clash.length) notes.push(`Took the ${clash.map((c) => SHIFT_LABEL[c]).join(" and ")} off: it overlaps the ${SHIFT_LABEL[k]}`);
     if (trims) notes.push(`Overtime after the Straight Day now ends at 10PM (${fmtHM(SD_OT_BEFORE_PM10)})`);
@@ -112,7 +179,7 @@ function DayEditor({ dayKey, entry, mode, slot, defaultDist, onChange, close }) 
     return { ...e, hours: Object.keys(hours).length ? hours : undefined };
   });
 
-  const title = date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  const title = fmtDate(date, { weekday: "long", month: "long", day: "numeric" });
 
   return (
     <>
@@ -323,7 +390,7 @@ function DayToggle({ label, hours, color, active, extra, duty, onClick }) {
   const unpaid = pay !== "full"; // leave or given away: badge in neutral ink
   return (
     <button onClick={onClick} aria-pressed={active} className="nsc-daytoggle" style={{
-      display: "flex", alignItems: "center", gap: 12,
+      position: "relative", display: "flex", alignItems: "center", gap: 12,
       width: "100%", padding: "12px 12px",
       // A given-away shift is ticked but not worked: a fainter tint.
       background: active ? `color-mix(in oklab, ${color} ${pay === "none" ? 6 : 14}%, transparent)` : "var(--bg-2)",
@@ -357,6 +424,7 @@ function DayToggle({ label, hours, color, active, extra, duty, onClick }) {
           {pay === "none" ? "Not worked · no hours or allowances" : pay === "hours" ? `${hours} · no allowances` : hours}
         </div>
       </div>
+      <Haptic />
     </button>
   );
 }
@@ -533,12 +601,13 @@ function useSyncedDraft(value, toDraft, setDraft, errors) {
   }, [value]);
 }
 
-/* Rates and tax save as you type: each valid field is applied straight away,
-   and a field that isn't valid keeps its last saved value until it's fixed.
-   Closing Settings never throws edits away. */
+/* Rates and tax save as you type: each valid field is applied once typing
+   pauses (usePauseCommit), and a field that isn't valid keeps its last saved
+   value until it's fixed. Closing Settings never throws edits away. */
 function RatesTab({ rates, setRates, ratesEffective, otUnit, setOtUnit }) {
   const [draft, setDraft] = useStateM(() => ratesToDraft(rates));
   const [errors, setErrors] = useStateM({});
+  const commit = usePauseCommit();
   const set = (k, v) => {
     const raw = sanitizeDecimal(v);
     setDraft((p) => ({ ...p, [k]: raw }));
@@ -546,7 +615,7 @@ function RatesTab({ rates, setRates, ratesEffective, otUnit, setOtUnit }) {
     const err = raw === "" || !Number.isFinite(n) || n < 0 ? "Not saved. Must be 0 or more"
       : k === "threshold" && !(n > 0) ? "Not saved. Must be more than 0" : null;
     setErrors((e) => { const x = { ...e }; if (err) x[k] = err; else delete x[k]; return x; });
-    if (!err) setRates((r) => ({ ...r, [k]: n }));
+    if (!err) commit.later(k, () => setRates((r) => ({ ...r, [k]: n })));
   };
   useSyncedDraft(rates, ratesToDraft, setDraft, errors);
   const resetDefaults = () => {
@@ -618,6 +687,7 @@ const TAX_PCT_KEYS = new Set(["nis", "nht", "eduTax", "payeRate1", "payeRate2", 
 function TaxTab({ tax, setTax }) {
   const [draft, setDraft] = useStateM(() => taxToDraft(tax));
   const [errors, setErrors] = useStateM({});
+  const commit = usePauseCommit();
   const set = (k, v) => {
     if (typeof v === "boolean") {
       setDraft((p) => ({ ...p, [k]: v }));
@@ -630,7 +700,7 @@ function TaxTab({ tax, setTax }) {
     const err = raw === "" || !Number.isFinite(n) || n < 0 ? "Not saved. Must be 0 or more"
       : TAX_PCT_KEYS.has(k) && n > 100 ? "Not saved. Must be 0–100%" : null;
     setErrors((e) => { const x = { ...e }; if (err) x[k] = err; else delete x[k]; return x; });
-    if (!err) setTax((t) => ({ ...t, [k]: n }));
+    if (!err) commit.later(k, () => setTax((t) => ({ ...t, [k]: n })));
   };
   useSyncedDraft(tax, taxToDraft, setDraft, errors);
   const resetDefaults = () => {
@@ -714,7 +784,7 @@ function RateHistoryTab({ ratesHistory, setRatesHistory, currentRates }) {
                 background: "var(--bg-2)", border: "1px solid var(--line-soft)", borderRadius: 12,
               }}>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--ink)" }}>From {effDate(e.effectiveFrom).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--ink)" }}>From {fmtDate(effDate(e.effectiveFrom), { month: "short", day: "numeric", year: "numeric" })}</div>
                   <div className="mono" style={{ fontSize: 11, color: "var(--ink-faint)", marginTop: 2 }}>
                     SP1 {fmt(e.rates.sp1)} · SP2 {fmt(e.rates.sp2)} · Meal {fmt(e.rates.meal)}
                   </div>
@@ -846,7 +916,7 @@ function AutofillModal({ period, mode, defaultDist, rotationAnchor, existing, on
     setPreserve(!v);
   };
   const from = isRotation && midway ? fromKey : undefined;
-  const fromLabel = from ? fromYmd(from).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "";
+  const fromLabel = from ? fmtDate(fromYmd(from), { weekday: "short", month: "short", day: "numeric" }) : "";
 
   const preview = isRotation
     ? rotationEntries(period, am7Key, dist, from)
@@ -885,7 +955,7 @@ function AutofillModal({ period, mode, defaultDist, rotationAnchor, existing, on
                 <FieldLabel>New rotation from</FieldLabel>
                 <select value={fromKey} onChange={(e) => setFromKey(e.target.value)} style={selectStyle} aria-label="New rotation from">
                   {days.slice(1).map((d) => <option key={ymd(d)} value={ymd(d)}>
-                    {d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                    {fmtDate(d, { weekday: "short", month: "short", day: "numeric" })}
                   </option>)}
                 </select>
               </>
@@ -899,7 +969,7 @@ function AutofillModal({ period, mode, defaultDist, rotationAnchor, existing, on
             <FieldLabel>Start</FieldLabel>
             <select value={startKey} onChange={(e) => setStartKey(e.target.value)} style={selectStyle} aria-label="Start day">
               {days.map((d) => <option key={ymd(d)} value={ymd(d)}>
-                {d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                {fmtDate(d, { weekday: "short", month: "short", day: "numeric" })}
               </option>)}
             </select>
 
@@ -961,4 +1031,4 @@ const selectStyle = {
   borderRadius: 10, padding: "10px 12px", color: "var(--ink)", fontSize: 16, fontFamily: "inherit",
 };
 
-Object.assign(window, { DayModal, SettingsModal, AutofillModal });
+Object.assign(window, { DayModal, QuickAddSheet, SettingsModal, AutofillModal });

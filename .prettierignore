@@ -2,3 +2,5 @@
 *.jsx
 package-lock.json
 android/
+app.compiled.json
+vendor/

@@ -1,11 +1,14 @@
 "use strict";
 
 // Bump this on each deploy to bust the cache
-const CACHE = "ns-calculator-v57";
+const CACHE = "ns-calculator-v58";
 const FONT_CACHE = "ns-fonts-v2";
 // The app's compiled code, kept by index.html (its loader). It names its
 // own entries by a hash of the sources, so it outlives cache bumps here.
 const COMPILED_CACHE = "nsc-compiled";
+// Pinned CDN files. Their URLs name their version, so they never change:
+// they're kept across cache bumps and downloaded once per device.
+const CDN_CACHE = "nsc-cdn";
 // How long a launch waits for the network's copy of the page before it
 // opens the saved one instead (see the fetch handler).
 const SLOW_MS = 1200;
@@ -41,15 +44,14 @@ const ASSETS = [
   "./icon-192.png",
   "./icon-512.png",
   "./apple-touch-icon.png",
+  "./vendor/react.production.min.js",
+  "./vendor/react-dom.production.min.js",
+  "./app.compiled.json",
 ];
 
-// React + Babel load from a CDN at pinned versions (see index.html). Without
-// caching them the app can't start offline, so they are precached too.
-const CDN_ASSETS = [
-  "https://unpkg.com/react@18.3.1/umd/react.production.min.js",
-  "https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js",
-  "https://unpkg.com/@babel/standalone@7.29.0/babel.min.js",
-];
+// Babel, at a pinned version, for the times index.html has to compile the
+// app itself (see its loader). Precached so that works offline too.
+const CDN_ASSETS = ["https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"];
 const CDN_HOSTS = new Set(["unpkg.com"]);
 
 // Cache each file on its own: cache.addAll() is all-or-nothing, so one
@@ -73,7 +75,16 @@ self.addEventListener("install", (e) => {
           // precache a stale copy of a file next to fresh ones, mixing old
           // and new code in one cache version.
           precache(cache, ASSETS, { cache: "reload" }),
-          precache(cache, CDN_ASSETS, { mode: "cors", credentials: "omit" }),
+          // Only what this device doesn't have yet.
+          caches.open(CDN_CACHE).then((cdn) =>
+            Promise.all(CDN_ASSETS.map((u) => cdn.match(u))).then((hits) =>
+              precache(
+                cdn,
+                CDN_ASSETS.filter((u, i) => !hits[i]),
+                { mode: "cors", credentials: "omit" },
+              ),
+            ),
+          ),
         ]),
       )
       .then(() => self.skipWaiting()),
@@ -89,7 +100,8 @@ self.addEventListener("activate", (e) => {
           Promise.all(
             keys
               .filter(
-                (k) => k !== CACHE && k !== FONT_CACHE && k !== COMPILED_CACHE,
+                (k) =>
+                  ![CACHE, FONT_CACHE, COMPILED_CACHE, CDN_CACHE].includes(k),
               )
               .map((k) => caches.delete(k)),
           ),
@@ -140,13 +152,22 @@ self.addEventListener("fetch", (e) => {
   // with one bar): after SLOW_MS it opens the saved copy, and the network's
   // copy, if it comes, replaces the saved one for next time.
   const isGuide = url.pathname.endsWith("/welcome.html");
+  // The app's code compiled ahead of time (index.html reads it only after
+  // an update): the newest copy, which the Compile workflow commits just
+  // after a merge, not one saved by an install a minute earlier.
+  const isCompiled = url.pathname.endsWith("/app.compiled.json");
   if (
     url.origin === self.location.origin &&
     (isGuide ||
+      isCompiled ||
       url.pathname.endsWith("/index.html") ||
       url.pathname.endsWith("/"))
   ) {
-    const key = isGuide ? "./welcome.html" : "./index.html";
+    const key = isGuide
+      ? "./welcome.html"
+      : isCompiled
+        ? "./app.compiled.json"
+        : "./index.html";
     const saved = () =>
       caches
         .match(e.request, { ignoreSearch: isGuide })
@@ -200,7 +221,9 @@ self.addEventListener("fetch", (e) => {
             (url.origin === self.location.origin || isCdn)
           ) {
             const clone = res.clone();
-            caches.open(CACHE).then((c) => c.put(e.request, clone));
+            caches
+              .open(isCdn ? CDN_CACHE : CACHE)
+              .then((c) => c.put(e.request, clone));
           }
           return res;
         })
