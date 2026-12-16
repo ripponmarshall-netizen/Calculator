@@ -3237,3 +3237,155 @@ swChecks.then(
 
   console.log("save online tests passed");
 }
+
+// ----- Shift reminders -----
+{
+  const H = require("./helpers.jsx");
+  const C = require("./cloud.jsx");
+  const fs = require("fs");
+  const day = (k, extra) => ({ ...H.blankDay(), [k]: true, ...extra });
+  // 10AM in Jamaica (3PM UTC) on Wed 16 Dec 2026; the rotation puts a 7AM on the 16th.
+  const now = Date.UTC(2026, 11, 16, 15, 0);
+  const plan = [{ from: "", anchor: "2026-12-16" }];
+
+  // The rotation alone: 7AM, 3PM, 10PM, off. Today's 7AM (reminder 6AM) has passed.
+  let r = H.shiftReminders({}, plan, now, 7);
+  assert.deepStrictEqual(
+    r.map((x) => [x.day, x.shift, x.at]),
+    [
+      ["2026-12-17", "pm3", "2026-12-17T19:00:00.000Z"],
+      ["2026-12-18", "pm10", "2026-12-19T02:00:00.000Z"],
+      ["2026-12-20", "am7", "2026-12-20T11:00:00.000Z"],
+      ["2026-12-21", "pm3", "2026-12-21T19:00:00.000Z"],
+      ["2026-12-22", "pm10", "2026-12-23T02:00:00.000Z"],
+    ],
+  );
+  assert.deepStrictEqual(
+    { title: r[0].title, body: r[0].body },
+    { title: "3PM shift in 1 hour", body: "Starts at 3PM · Thu 17 Dec" },
+  );
+
+  // A day's own shifts stand in for the rotation: leave and a shift given
+  // away get none; a Straight Day is at 7:30AM; a duty is named.
+  const entries = {
+    "2026-12-17": day("pm3", { duty: { pm3: "vacation" } }),
+    "2026-12-18": {
+      ...day("pm10"),
+      am7: true,
+      dist: { am7: "S", pm3: "S", pm10: "S" },
+      duty: { am7: "orderly" },
+    },
+    "2026-12-19": day("sd"),
+    "2026-12-20": day("am7", { duty: { am7: "exchangeLeave" } }),
+  };
+  r = H.shiftReminders(entries, plan, now, 4);
+  assert.deepStrictEqual(
+    r.map((x) => [x.day, x.shift, x.at]),
+    [
+      ["2026-12-18", "am7", "2026-12-18T11:00:00.000Z"],
+      ["2026-12-18", "pm10", "2026-12-19T02:00:00.000Z"],
+      ["2026-12-19", "sd", "2026-12-19T12:30:00.000Z"],
+    ],
+  );
+  assert.strictEqual(r[0].body, "Starts at 7AM · Fri 18 Dec · Orderly duty");
+  assert.strictEqual(r[2].title, "Straight Day in 1 hour");
+  assert.strictEqual(r[2].body, "Starts at 8:30AM · Sat 19 Dec");
+
+  // Only to come; the window and the cap; no rotation and nothing logged: none.
+  assert.strictEqual(
+    H.shiftReminders({}, plan, Date.UTC(2026, 11, 17, 19, 0), 0).length,
+    0,
+    "a reminder due now has gone",
+  );
+  assert.strictEqual(
+    H.shiftReminders({}, plan, Date.UTC(2026, 11, 17, 18, 59), 0).length,
+    1,
+  );
+  assert.strictEqual(H.shiftReminders({}, plan, now, 28).length, 21);
+  assert.strictEqual(H.shiftReminders({}, plan, now, 400).length, 64);
+  assert.deepStrictEqual(H.shiftReminders({}, [], now), []);
+  assert.deepStrictEqual(H.shiftReminders({}, null, now), []);
+  // Just before midnight UTC it's still the same day in Jamaica: the date
+  // comes from Jamaica's clock, not the phone's or UTC's.
+  r = H.shiftReminders({}, plan, Date.UTC(2026, 11, 17, 4, 59), 0);
+  assert.deepStrictEqual(
+    r,
+    [],
+    "7PM on the 16th in Jamaica: the 16th's 7AM has passed",
+  );
+  r = H.shiftReminders({}, plan, Date.UTC(2026, 11, 17, 5, 0), 0);
+  assert.deepStrictEqual(
+    r.map((x) => x.shift),
+    ["pm3"],
+    "midnight in Jamaica: the 17th",
+  );
+  // Every reminder lands on a minute the sender runs (UTC): 02:00, 11:00, 12:30, 19:00.
+  const runs = new Set(["02:00", "11:00", "12:30", "19:00"]);
+  const all = H.shiftReminders(
+    {
+      "2026-12-21": { ...day("am7"), pm3: false, sd: false, pm10: true },
+      "2026-12-26": day("sd"),
+    },
+    plan,
+    now,
+    28,
+  );
+  for (const x of all) assert.ok(runs.has(x.at.slice(11, 16)), x.at);
+  for (const x of all) assert.ok(x.title.length <= 80 && x.body.length <= 160);
+
+  // The app's push key is the sender's.
+  const sender = fs.readFileSync(
+    require("path").join(__dirname, "neon/reminders/index.mjs"),
+    "utf8",
+  );
+  assert.strictEqual(
+    sender.match(/VAPID_PUBLIC_KEY =\s*"([^"]+)"/)[1],
+    C.CLOUD_PUSH_KEY,
+  );
+  assert.strictEqual(Buffer.from(C.CLOUD_PUSH_KEY, "base64url").length, 65);
+  assert.ok(/^https:\/\/[a-z0-9.-]+\.neon\.tech\/$/.test(C.CLOUD_PUSH_URL));
+
+  // The service worker shows pushes and opens the app from a tap.
+  const sw = fs.readFileSync(require("path").join(__dirname, "sw.js"), "utf8");
+  assert.ok(
+    /addEventListener\("push"/.test(sw) && /showNotification\(/.test(sw),
+    "push handler",
+  );
+  assert.ok(
+    /addEventListener\("notificationclick"/.test(sw),
+    "notification tap",
+  );
+
+  console.log("shift reminder tests passed");
+}
+
+// Sign-out runs what has to happen while still signed in, first.
+(async () => {
+  const C = require("./cloud.jsx");
+  const was = global.fetch;
+  const order = [];
+  global.fetch = async (url) => {
+    order.push("fetch " + new URL(url).pathname.split("/").pop());
+    return {
+      ok: true,
+      status: 200,
+      text: async () => "{}",
+      headers: { get: () => null },
+    };
+  };
+  const off = C.cloudBeforeSignOut(async () => order.push("hook"));
+  C.cloudBeforeSignOut(async () => {
+    throw new Error("ignored");
+  });
+  await C.cloudSignOut();
+  assert.deepStrictEqual(order, ["hook", "fetch sign-out"]);
+  off();
+  order.length = 0;
+  await C.cloudSignOut();
+  assert.deepStrictEqual(order, ["fetch sign-out"]);
+  global.fetch = was;
+  console.log("sign-out hook tests passed");
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

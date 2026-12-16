@@ -170,6 +170,52 @@ function afterSpan(s) {
   return `${clockLabel(end)}–${clockLabel(end + Math.round((Number(s?.after) || 0) * 60))}`;
 }
 
+/* ----- shift reminders -----
+   A notification an hour before each shift still to come, for the phone to
+   save online (reminders.jsx) and the sender to push (neon/reminders).
+   Shifts start at SHIFT_START on Jamaica's clock, which is UTC−5 all year,
+   so each time is worked out there whatever zone the phone is set to: the
+   sender only runs at those four minutes of the day.
+   Which shifts: a day with shifts logged has those, except leave and a
+   shift given away (exchange leave). A day with nothing logged follows the
+   saved rotation (plan). Each reminder: { at (ISO), title, body, shift,
+   day }; only at, title and body are saved. The earliest `max`, within
+   `days` days of today. */
+const JAMAICA_UTC_MIN = -5 * 60;
+const REMIND_BEFORE_MIN = 60;
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function shiftReminders(entries, plan, now = Date.now(), days = 28, max = 64) {
+  const out = [];
+  // Today on Jamaica's clock, as a UTC date (so no zone gets in the way).
+  const jm = new Date(now + JAMAICA_UTC_MIN * 60000);
+  for (let i = 0; i <= days; i++) {
+    const d = new Date(Date.UTC(jm.getUTCFullYear(), jm.getUTCMonth(), jm.getUTCDate() + i));
+    const key = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+    const e = entries && entries[key];
+    let keys;
+    if (hasShifts(e)) keys = SHIFT_ORDER.filter((k) => worksShift(e, k) && !isLeave(shiftDuty(e, k)));
+    else {
+      const slot = rotationSlot(key, plan);
+      keys = slot && slot !== "off" ? [slot] : [];
+    }
+    for (const k of keys) {
+      const at = d.getTime() + (SHIFT_START[k] - REMIND_BEFORE_MIN - JAMAICA_UTC_MIN) * 60000;
+      if (at <= now) continue;
+      const duty = hasShifts(e) ? shiftDuty(e, k) : null;
+      out.push({
+        at: new Date(at).toISOString(),
+        title: k === "sd" ? "Straight Day in 1 hour" : `${SHIFT_LABEL[k]} shift in 1 hour`,
+        body: `Starts at ${clockLabel(SHIFT_START[k])} · ${DAY_SHORT[d.getUTCDay()]} ${d.getUTCDate()} ${MONTH_SHORT[d.getUTCMonth()]}`
+          + (duty ? ` · ${DUTY_TYPES[duty].label}` : ""),
+        shift: k,
+        day: key,
+      });
+    }
+  }
+  return out.slice(0, max);
+}
+
 const DEFAULT_RATES = {
   sp1: 66.6,        // 4 hrs × $16.65/hr per 3PM shift
   sp2: 200,         // 8 hrs × $25/hr per 10PM shift
@@ -180,7 +226,7 @@ const DEFAULT_RATES = {
 };
 const STORAGE = "nsc:v3";
 // Shown in the footer on every screen. Bump with each release (see README).
-const APP_VERSION = "3.37";
+const APP_VERSION = "3.38";
 // One credit line and contact address, shared by every footer and About.
 const APP_CREDIT = "Workflow Coaching and Optimisation · Portland Division";
 const CONTACT_EMAIL = "ripponmarshall@yahoo.com";
@@ -1809,6 +1855,7 @@ const _exports = {
   SD_OT_SAME_DAY, MAX_SD_OT, sdOtHours, SHIFT_CLASHES, SD_OT_BEFORE_PM10, sdOtMax, clashingShifts, withoutShift, toggleShift, otSet, autoOvertime, isOvertimeShift,
   LEAVE_TYPES, DUTY_TYPES, DUTY_KEYS, LEAVE_KEYS, shiftDuty, isLeave, isGivenAway, worksShift, hasShifts,
   SHIFTS, SHIFT_LABEL, SHIFT_ORDER, SHIFT_START, clockLabel, shiftSpan, afterSpan,
+  JAMAICA_UTC_MIN, REMIND_BEFORE_MIN, shiftReminders,
   shiftBreakdown, shiftLogSig, sanitizeShiftLog,
   DEFAULT_RATES, DEFAULT_TAX, STORAGE, APP_VERSION,
   APP_CREDIT, CONTACT_EMAIL, JFB_LOGO,

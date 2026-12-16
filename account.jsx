@@ -242,6 +242,8 @@ function useCloudSync(state, apply) {
     clearTimeout(timer.current);
     timer.current = 0;
     if (m.uid) await cloudDeleteRow(m.uid);
+    // Shift reminders on every phone of this account go too.
+    try { await cloudStopReminders(null); } catch {}
     await cloudSignOut();
     setMeta({ ...blankCloudMeta(), email: m.email });
     setConflict(null);

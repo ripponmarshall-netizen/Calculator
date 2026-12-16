@@ -446,6 +446,8 @@ function App() {
 
   // Optional sign-in: keeps dataState and the online copy in step.
   const cloud = useCloudSync(dataState, applyBackup);
+  // A notification an hour before each shift (needs Save online).
+  const reminders = useShiftReminders(entries, rotations, cloud);
   const [cloudOpen, setCloudOpen] = useState(false);
   const openCloud = () => (cloud.status === "conflict" && cloud.conflict ? cloud.setAskOpen(true) : setCloudOpen(true));
 
@@ -770,6 +772,7 @@ function App() {
           onImport={importJson}
           cloud={cloud}
           onCloud={openCloud}
+          reminders={reminders}
           onAbout={() => go("about")}
           onClose={() => setSettingsOpen(false)}
         />
@@ -966,6 +969,7 @@ function AboutView({ onBack, rates }) {
             <>{b("Past rates")}: before you change a rate, save the current ones with the date they started; after the change, save the new ones with the date they start. Each period uses the saved rates in force on its first day, so earlier periods stay right.</>,
             <>{b("Backup")}: save everything to a file before you change phones, restore it on the new one, add the period's shifts to your phone's calendar (.ics), or reset this period.</>,
             <>{b("Save online")} (top of Backup, optional): create an account with your email and a password, and everything saves online as you go. Sign in on another phone to have it there too. The cloud at the top shows it's saved; a dot means it's saving, offline, or needs you.</>,
+            <>{b("Shift reminders")} (under Save online): a notification an hour before each shift, from your rotation and the shifts you log (not leave or a shift given away). On iPhone, add the app to your Home Screen first. Tap Send a test notification to check it works.</>,
             <>{b("Theme")}: dark, light, or follow your phone.</>,
           ]} />
         </GuideSection>
