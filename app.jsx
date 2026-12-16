@@ -86,8 +86,8 @@ function App() {
       : "Current rates";
   }, [ratesHistory, period]);
 
-  // The app is on screen: hand the loading screen over to the logo, which
-  // then flies into the header (index.html).
+  // The app is on screen: the loading screen settles its icon and opens
+  // onto the page (index.html).
   useEffect(() => { window.nscSplashDone?.(); }, []);
 
   // Everything a Backup file holds, and so what the online copy holds: all
@@ -110,6 +110,11 @@ function App() {
       document.documentElement.setAttribute("data-theme", resolved);
       const meta = document.getElementById("theme-color-meta");
       if (meta) meta.setAttribute("content", resolved === "light" ? "#f2f2f7" : "#000000");
+      // iOS colours the status bar from this strip (index.html, styles.css)
+      // and can hold on to its old colour when only a CSS variable changes,
+      // so set the colour on the strip itself.
+      const strip = document.querySelector(".nsc-statusbar");
+      if (strip) strip.style.backgroundColor = resolved === "light" ? "#f2f2f7" : "#000000";
     };
     apply();
     if (theme === "auto" && mq) {
@@ -683,9 +688,8 @@ function Header({ onSettings, cloud, onCloud }) {
   return (
     <header className={"nsc-header" + (scrolled ? " is-scrolled" : "")}>
       <div style={{ maxWidth: 1180, margin: "0 auto", padding: "calc(var(--safe-top) + 12px) 20px 12px", display: "flex", alignItems: "center", gap: 12 }}>
-        {/* The splash logo and title fly onto these two (index.html). */}
-        <img data-splash-target="logo" src="icon-192.svg" alt="" width="28" height="28" style={{ borderRadius: 8, flexShrink: 0 }} />
-        <h1 data-splash-target="title" style={{ flex: 1, minWidth: 0, margin: 0, fontSize: "clamp(15px, 4.6vw, 17px)", fontWeight: 600, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Night Shift Calculator</h1>
+        <img src="icon-192.svg" alt="" width="28" height="28" style={{ borderRadius: 8, flexShrink: 0 }} />
+        <h1 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: "clamp(15px, 4.6vw, 17px)", fontWeight: 600, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Night Shift Calculator</h1>
         <CloudButton cloud={cloud} onOpen={onCloud} />
         <button onClick={onSettings} title="Settings" aria-label="Settings" style={iconBtn()}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>

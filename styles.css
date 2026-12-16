@@ -303,302 +303,421 @@ pre.mono {
   min-height: 100vh;
 }
 
-/* Loading screen in index.html: an overlay above the app. A fire truck drives
-   a night road while the scripts load: it rides on springs, hits a bump and
-   bobs over it, headlight on and lights flashing. Flooring it off the road
-   (the nose lifts as the weight shifts back) is driven from index.html,
-   dashOff, as is the flight into the header; .is-dashing only marks that
-   phase. .is-ready drops the
-   app logo in under gravity, bouncing to rest, its ring draws and its hands
-   wind round; .is-flying clears the backdrop while the logo and title fly
-   into the header (.is-leaving is the plain-fade fallback). See
-   nscSplashDone. */
+/* The strip under the status bar and Dynamic Island. Since iOS 26, Safari
+   and Home Screen apps no longer take the status bar's colour from
+   theme-color: iOS looks for a fixed, full-width, opaque layer along the top
+   of the screen and paints the status bar to match it, and where it finds
+   none it lays a soft blur there instead, which smeared the header's logo
+   and title under the Dynamic Island. The sticky header doesn't reliably
+   count (it sits in the page's flow and fades in on launch), so this plain
+   fixed strip, the page's colour, is there for it from the first paint.
+   Reportedly iOS passes over anything 10px tall or less. Over the header
+   (z 30), under the tab bar, dialogs and the loading screen. */
+.nsc-statusbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 35;
+  height: max(var(--safe-top), 11px);
+  background-color: var(--bg);
+  transition: background-color 0.18s ease;
+}
+
+/* Loading screen in index.html: an overlay above the app, drawn in depth.
+   The app icon floats in 3D, its layers (tile, ring, hands, dot) hanging
+   apart in front of the tile, and rocks slowly so they slide against each
+   other; the tile has a little thickness to it. The ring runs round as the
+   loading arc and faint rings drift up out of the distance. When the app
+   has mounted, .is-ready turns the icon to face you (index.html takes it
+   over from wherever the rock has it), the layers click down onto the
+   tile, the arc closes into the ring and the hands wind to the hour.
+   .is-opening then splits the screen across the middle with a line of
+   light: the two halves fold back into the screen, the icon flies past the
+   camera, and the page comes up out of the depth behind (.nsc-intro).
+   .is-leaving is the plain fade for reduced motion. See nscSplashDone. */
 .nsc-splash {
+  /* Where the screen splits, and the icon sits. */
+  --mid: 46%;
   position: fixed;
   inset: 0;
   z-index: 200;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 24px;
+  /* Solid, not left to the halves, so iOS colours the status bar from it
+     (see .nsc-statusbar). */
+  background-color: var(--bg);
+  perspective: 1000px;
+  perspective-origin: 50% var(--mid);
   transition:
-    opacity 0.45s ease,
-    visibility 0s linear 0.45s;
+    opacity 0.35s ease,
+    visibility 0s linear 0.35s;
 }
-/* The backdrop is its own layer, faded by opacity, so clearing it while the
-   logo flies costs the GPU a blend instead of repainting the whole screen
-   on every frame. */
-.nsc-splash::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--bg);
-  transition: opacity 0.5s ease;
-}
-.nsc-splash.is-flying {
+.nsc-splash.is-opening {
+  background-color: transparent;
   pointer-events: none;
-}
-.nsc-splash.is-flying::before {
-  opacity: 0;
 }
 .nsc-splash.is-leaving {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
 }
-/* Night sky: a soft accent glow on the horizon, a moon and twinkling stars.
-   Light theme keeps only the glow. */
-.nsc-sky {
+
+/* The two halves of the screen, hinged along its top and bottom edges. A
+   faint warm light lies along the seam between them, like a horizon. */
+.nsc-half {
+  --seam-glow: color-mix(in oklab, var(--accent) 7%, var(--bg));
+  position: absolute;
+  left: 0;
+  right: 0;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.nsc-half-t {
+  top: 0;
+  height: var(--mid);
+  transform-origin: 50% 0;
+  background: linear-gradient(to top, var(--seam-glow), var(--bg) 45%);
+}
+/* Overlaps the top half by a pixel, so no hairline shows between them. */
+.nsc-half-b {
+  top: calc(var(--mid) - 1px);
+  bottom: 0;
+  transform-origin: 50% 100%;
+  background: linear-gradient(to bottom, var(--seam-glow), var(--bg) 45%);
+}
+/* Each half darkens as it turns away from the light. */
+.nsc-half::after {
+  content: "";
   position: absolute;
   inset: 0;
+  background: #000;
+  opacity: 0;
   pointer-events: none;
-  transition: opacity 0.35s ease;
+}
+/* Folded back into the screen until their far edges pass out of sight
+   (about 115° on a phone; further allows for a tall iPad), fading at the
+   end so nothing is left showing on any screen. */
+.nsc-splash.is-opening .nsc-half-t {
+  animation: nscFoldT 0.95s cubic-bezier(0.65, 0, 0.35, 1) 0.18s forwards;
+}
+.nsc-splash.is-opening .nsc-half-b {
+  animation: nscFoldB 0.95s cubic-bezier(0.65, 0, 0.35, 1) 0.18s forwards;
+}
+.nsc-splash.is-opening .nsc-half::after {
+  animation: nscShade 0.95s ease-in 0.18s forwards;
+}
+@keyframes nscFoldT {
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotateX(-125deg);
+  }
+}
+@keyframes nscFoldB {
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotateX(125deg);
+  }
+}
+@keyframes nscShade {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* The line of light the screen splits along: it runs out from the middle,
+   then fades as the halves part. */
+.nsc-seam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--mid) - 0.5px);
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--accent) 25%,
+    var(--accent) 75%,
+    transparent
+  );
+  opacity: 0;
+}
+.nsc-seam::before {
+  content: "";
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: -8px;
+  bottom: -8px;
   background: radial-gradient(
-    ellipse 70% 40% at 50% 58%,
-    color-mix(in oklab, var(--accent) 10%, transparent),
-    transparent 70%
+    closest-side,
+    color-mix(in oklab, var(--accent) 40%, transparent),
+    transparent
   );
 }
-.nsc-splash.is-flying .nsc-sky {
+.nsc-splash.is-opening .nsc-seam {
+  animation: nscSeam 0.8s forwards;
+}
+@keyframes nscSeam {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.1);
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  30% {
+    opacity: 1;
+    transform: none;
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+/* A soft glow behind the icon, breathing with the rock. */
+.nsc-glow {
+  position: absolute;
+  left: 50%;
+  top: var(--mid);
+  width: 0;
+  height: 0;
+  transition: opacity 0.3s ease;
+}
+.nsc-glow i {
+  position: absolute;
+  left: -160px;
+  top: -160px;
+  width: 320px;
+  height: 320px;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--accent) 18%, transparent),
+    transparent
+  );
+  animation: nscBreathe 4.4s ease-in-out infinite;
+}
+.nsc-splash.is-opening .nsc-glow {
   opacity: 0;
 }
-.nsc-star {
-  position: absolute;
-  width: 2px;
-  height: 2px;
-  border-radius: 50%;
-  background: #f5f3ee;
-  opacity: 0;
-  animation: nscTwinkle 2.6s ease-in-out infinite;
-}
-.nsc-star.is-big {
-  width: 3px;
-  height: 3px;
-  box-shadow: 0 0 6px 1px rgba(245, 243, 238, 0.5);
-}
-.nsc-moon {
-  position: absolute;
-  top: 19%;
-  right: 18%;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  box-shadow:
-    inset -7px 3px 0 0 #f1e6c8,
-    0 0 24px 2px rgba(241, 230, 200, 0.12);
-  transform: rotate(-20deg);
-  animation: nscFadeIn 1.2s ease-out 0.2s backwards;
-}
-[data-theme="light"] .nsc-star,
-[data-theme="light"] .nsc-moon {
-  display: none;
-}
-@keyframes nscTwinkle {
+@keyframes nscBreathe {
   0%,
   100% {
-    opacity: 0.15;
-    transform: scale(0.7);
+    opacity: 0.55;
+    transform: scale(0.9);
   }
   50% {
-    opacity: 0.85;
-    transform: scale(1);
+    opacity: 1;
+    transform: none;
   }
 }
-/* Truck and logo share one spot, so the logo lands where the truck was. */
-.nsc-stage {
-  position: relative;
-  display: grid;
-  width: min(100%, 520px);
-  margin-bottom: 8px;
-}
-.nsc-stage > * {
-  grid-area: 1 / 1;
-}
-.nsc-splash.is-ready .nsc-road {
-  opacity: 0;
-  transform: translateY(6px);
-  transition:
-    opacity 0.3s ease,
-    transform 0.3s ease;
-}
-/* The logo waits above the stage, then falls onto it: gravity on the way
-   down (ease-in), squash on impact, and each bounce lower and quicker than
-   the last (a restitution of about 0.4), as a dropped ball comes to rest. */
-.nsc-brand {
-  position: relative;
-  justify-self: center;
-  align-self: center;
-  width: 96px;
-  height: 96px;
-  opacity: 0;
-  transform-origin: 50% 100%;
-}
-.nsc-brand svg {
-  position: relative;
-  display: block;
-  border-radius: 21px;
-  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.65);
-}
-.nsc-brand-glow {
+
+/* Faint rings drifting up out of the distance and past the screen, at a
+   steady speed, so they grow faster the nearer they come. */
+.nsc-tunnel {
   position: absolute;
-  inset: -28px;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    color-mix(in oklab, var(--accent) 38%, transparent),
-    transparent 68%
-  );
-  opacity: 0;
-}
-/* Ripple and dust kicked up where the logo hits. */
-.nsc-brand-wave {
-  position: absolute;
-  inset: -6px;
-  border-radius: 28px;
-  border: 2px solid color-mix(in oklab, var(--accent) 70%, transparent);
-  opacity: 0;
-}
-.nsc-dust {
-  position: absolute;
-  bottom: -2px;
   left: 50%;
-  width: 10px;
-  height: 10px;
-  margin-left: -5px;
+  top: var(--mid);
+  width: 0;
+  height: 0;
+  perspective: 800px;
+  transition: opacity 0.5s ease;
+}
+.nsc-tunnel i {
+  position: absolute;
+  left: -130px;
+  top: -130px;
+  width: 260px;
+  height: 260px;
   border-radius: 50%;
-  background: var(--ink-faint);
+  border: 1px solid var(--line);
+  opacity: 0;
+  animation: nscTunnel 6s linear infinite;
+}
+.nsc-tunnel i:nth-child(2) {
+  animation-delay: -1.5s;
+}
+.nsc-tunnel i:nth-child(3) {
+  animation-delay: -3s;
+}
+.nsc-tunnel i:nth-child(4) {
+  animation-delay: -4.5s;
+}
+.nsc-splash.is-ready .nsc-tunnel {
   opacity: 0;
 }
-.nsc-brand-ring {
-  stroke-dasharray: 377;
-  stroke-dashoffset: 377;
+@keyframes nscTunnel {
+  0% {
+    opacity: 0;
+    transform: translateZ(-1600px);
+  }
+  35% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translateZ(520px);
+  }
 }
-.nsc-brand-hands {
+
+/* The icon is one 3D object. .nsc-dolly flies it past the camera at the
+   end, .nsc-float bobs it, .nsc-obj rocks it. */
+.nsc-scene {
+  position: absolute;
+  left: 50%;
+  top: var(--mid);
+  width: 0;
+  height: 0;
+  perspective: 700px;
+}
+.nsc-dolly,
+.nsc-float,
+.nsc-obj {
+  position: absolute;
+  transform-style: preserve-3d;
+}
+.nsc-dolly {
+  left: -56px;
+  top: -56px;
+  width: 112px;
+  height: 112px;
+}
+.nsc-float,
+.nsc-obj {
+  inset: 0;
+}
+.nsc-float {
+  animation: nscBob 2.2s ease-in-out infinite alternate;
+}
+.nsc-obj {
+  animation: nscRock 4.4s ease-in-out infinite;
+}
+@keyframes nscBob {
+  from {
+    transform: translateY(-7px);
+  }
+  to {
+    transform: translateY(3px);
+  }
+}
+@keyframes nscRock {
+  0%,
+  100% {
+    transform: rotateX(16deg) rotateY(-30deg) rotateZ(-2deg);
+  }
+  50% {
+    transform: rotateX(8deg) rotateY(30deg) rotateZ(2deg);
+  }
+}
+/* Its shadow on the floor, smaller and fainter while it bobs up. Light
+   on the dark theme, as the glow lights the floor there. */
+.nsc-floor {
+  position: absolute;
+  left: -50px;
+  top: 72px;
+  width: 100px;
+  height: 16px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--ink) 16%, transparent),
+    transparent
+  );
+  animation: nscFloor 2.2s ease-in-out infinite alternate;
+  transition: opacity 0.4s ease;
+}
+.nsc-splash.is-ready .nsc-floor {
+  opacity: 0;
+}
+@keyframes nscFloor {
+  from {
+    transform: scale(0.78);
+  }
+  to {
+    transform: none;
+  }
+}
+.nsc-obj > * {
+  position: absolute;
+  inset: 0;
+}
+/* The tile: its face (icon-192.svg's rounded square, rx 42 of 192), with a
+   faint highlight across it that catches the light as it turns, on five
+   thin slices that give it its edge. The highlight is painted on the face,
+   not a layer clipped to it: a clipped layer inside a 3D scene can render
+   as a dark stripe. */
+.nsc-side,
+.nsc-face {
+  border-radius: 24.5px;
+}
+.nsc-side {
+  background: #222226;
+  transform: translateZ(calc(var(--i) * -2.2px));
+}
+.nsc-side:first-child {
+  background: #121214;
+}
+.nsc-face {
+  background: linear-gradient(115deg, #0b0b0c 35%, #19191b 50%, #0b0b0c 65%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+/* Ring, hands and dot, each hanging in front of the tile (--z). Ready,
+   they come down onto it without overshooting (a layer that swung past the
+   tile would vanish behind it), to just above it (--zr): flush with it,
+   iOS can't tell which to draw on top. */
+.nsc-layer {
+  transform: translateZ(var(--z));
+  transition: transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.nsc-layer svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.nsc-splash.is-ready .nsc-layer {
+  transform: translateZ(var(--zr));
+}
+/* The loading arc runs round on its own layer (a transform, so it keeps
+   going while the scripts compile). Ready, it grows until it closes into
+   the ring; once whole, its turning no longer shows. */
+.nsc-spin {
+  position: absolute;
+  inset: 0;
+  animation: nscTurn 1.1s linear infinite;
+}
+@keyframes nscTurn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.nsc-arc {
+  stroke-dasharray: 377;
+  stroke-dashoffset: 290;
+  transition: stroke-dashoffset 0.6s cubic-bezier(0.45, 0, 0.2, 1);
+}
+.nsc-splash.is-ready .nsc-arc {
+  stroke-dashoffset: 0;
+}
+/* The hands draw in as they wind round, then swing back and settle on
+   the hour like a clock spring let go. */
+.nsc-hands {
   stroke-dasharray: 80;
   stroke-dashoffset: 80;
   transform-box: view-box;
   transform-origin: 96px 96px;
 }
-.nsc-brand-dot {
-  transform-box: fill-box;
-  transform-origin: center;
-  transform: scale(0);
-}
-.nsc-splash.is-ready .nsc-brand {
-  animation: nscLogoDrop 0.9s 0.05s both;
-}
-.nsc-splash.is-ready .nsc-brand-wave {
-  animation: nscWave 0.7s ease-out 0.42s forwards;
-}
-.nsc-splash.is-ready .nsc-dust-l {
-  animation: nscDustL 0.6s ease-out 0.42s forwards;
-}
-.nsc-splash.is-ready .nsc-dust-r {
-  animation: nscDustR 0.6s ease-out 0.42s forwards;
-}
-.nsc-splash.is-ready .nsc-brand-glow {
-  animation: nscGlow 1.1s ease-out 0.42s forwards;
-}
-.nsc-splash.is-ready .nsc-brand-ring {
-  animation: nscDraw 0.6s cubic-bezier(0.65, 0, 0.35, 1) 0.4s forwards;
-}
-/* The hands draw in as they wind round, then swing back and settle on
-   the hour like a clock spring let go. */
-.nsc-splash.is-ready .nsc-brand-hands {
+.nsc-splash.is-ready .nsc-hands {
   animation:
-    nscDraw 0.3s ease-out 0.5s forwards,
-    nscWind 0.95s var(--ease-snappy) 0.5s backwards;
-}
-.nsc-splash.is-ready .nsc-brand-dot {
-  animation: nscDotIn 0.7s var(--ease-wobbly) 0.85s forwards;
-}
-.nsc-splash-sub {
-  transition: opacity 0.3s ease;
-}
-.nsc-splash.is-ready .nsc-splash-sub {
-  opacity: 0;
-}
-/* The glow and logo shadow belong to the splash, not the header. */
-.nsc-splash.is-flying .nsc-brand-glow {
-  animation: nscGlowOut 0.3s ease-out forwards;
-}
-/* The header's own logo and title stay hidden until the splash copies
-   land on them, so the swap is invisible. */
-.nsc-booting [data-splash-target],
-.nsc-handoff [data-splash-target] {
-  visibility: hidden;
-}
-/* The header logo takes the landing: a squash, then it springs back. */
-.nsc-landed {
-  animation: nscBoing 0.75s;
-}
-@keyframes nscLogoDrop {
-  0% {
-    opacity: 0;
-    transform: translateY(-170px) scale(0.92, 1.1);
-    animation-timing-function: cubic-bezier(0.5, 0, 1, 0.6);
-  }
-  12% {
-    opacity: 1;
-  }
-  41% {
-    transform: translateY(0) scale(1.2, 0.78);
-    animation-timing-function: cubic-bezier(0.1, 0.6, 0.4, 1);
-  }
-  58% {
-    opacity: 1;
-    transform: translateY(-30px) scale(0.96, 1.05);
-    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4);
-  }
-  74% {
-    transform: translateY(0) scale(1.08, 0.92);
-    animation-timing-function: cubic-bezier(0.1, 0.6, 0.4, 1);
-  }
-  84% {
-    transform: translateY(-7px) scale(0.99, 1.01);
-    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4);
-  }
-  93% {
-    transform: translateY(0) scale(1.02, 0.98);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes nscWave {
-  from {
-    opacity: 0.6;
-    transform: scale(0.9, 0.7);
-  }
-  to {
-    opacity: 0;
-    transform: scale(1.9, 1.5);
-  }
-}
-@keyframes nscDustL {
-  from {
-    opacity: 0.45;
-    transform: translate(-20px, 0) scale(0.5);
-  }
-  to {
-    opacity: 0;
-    transform: translate(-72px, -12px) scale(1.8);
-  }
-}
-@keyframes nscDustR {
-  from {
-    opacity: 0.45;
-    transform: translate(20px, 0) scale(0.5);
-  }
-  to {
-    opacity: 0;
-    transform: translate(72px, -12px) scale(1.8);
-  }
+    nscDraw 0.3s ease-out 0.25s forwards,
+    nscWind 0.9s var(--ease-snappy) 0.25s backwards;
 }
 @keyframes nscWind {
   from {
@@ -608,440 +727,64 @@ pre.mono {
     transform: rotate(0deg);
   }
 }
-@keyframes nscGlowOut {
-  from {
-    opacity: 0.55;
-  }
-  to {
-    opacity: 0;
-    transform: scale(0.6);
-  }
+/* Opening: the icon flies on past the camera, fading as it goes. */
+.nsc-splash.is-opening .nsc-dolly {
+  animation: nscDolly 0.75s cubic-bezier(0.55, 0, 0.9, 0.4) 0.1s forwards;
 }
-@keyframes nscGlow {
-  0% {
-    opacity: 0;
-    transform: scale(0.7);
-  }
-  45% {
+@keyframes nscDolly {
+  40% {
     opacity: 1;
   }
   100% {
-    opacity: 0.55;
-    transform: scale(1);
-  }
-}
-@keyframes nscDotIn {
-  to {
-    transform: scale(1);
-  }
-}
-/* While the splash is up, screen entrances wait, so the cards come in as it
-   lifts rather than hidden underneath it. On that first entrance (.nsc-intro)
-   they fall into place from above, a little slower and more staggered, as
-   if dropping out of the header the logo just flew into. */
-.nsc-booting #root * {
-  animation-play-state: paused !important;
-}
-.nsc-intro {
-  --rise-from: -30px;
-  --rise-dur: 0.85s;
-  --rise-step: 0.07s;
-}
-/* Fire truck that drives across the road on a loop, kicking up tyre smoke.
-   The lane is as wide as the road, so translating it by 100% plus the
-   truck's width carries the truck from just off the left edge to just off
-   the right one at any screen size. */
-.nsc-road {
-  position: relative;
-  width: 100%;
-  height: 110px;
-  align-self: end;
-  overflow: hidden;
-  border-bottom: 2px dashed var(--line);
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    transparent,
-    #000 12%,
-    #000 88%,
-    transparent
-  );
-  mask-image: linear-gradient(
-    90deg,
-    transparent,
-    #000 12%,
-    #000 88%,
-    transparent
-  );
-}
-/* A small hump mid-road: the truck's wheels go over it (see nscHopF/R). */
-.nsc-bump {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 22px;
-  height: 5px;
-  margin-left: -11px;
-  border-radius: 11px 11px 0 0;
-  background: var(--line);
-}
-.nsc-lane {
-  position: absolute;
-  inset: 0;
-  animation: nscDrive 2.2s linear infinite;
-}
-.nsc-truck {
-  position: absolute;
-  right: 100%;
-  bottom: 0;
-  width: 150px;
-  height: 62px;
-}
-/* The truck's parts are stacked layers of one 150 × 62 box (the art's
-   160 × 66 units at × 0.9375), so positions below are art units × 0.9375. */
-/* Positioned, so the art paints in source order with the layers around it
-   (the light bar's glow under the cab, the lights on top). */
-.nsc-truck svg {
-  position: relative;
-  display: block;
-  overflow: visible;
-}
-.nsc-susp,
-.nsc-body,
-.nsc-hop {
-  position: absolute;
-  inset: 0;
-}
-/* Suspension. The body sits on springs: a constant idle jiggle (.nsc-body),
-   plus the bump (.nsc-susp) — the front wheel hops first and pitches the
-   nose up, then the rear, and the body rocks back and forth, smaller each
-   time, until the springs settle. Timed to the drive loop, so it happens as
-   each wheel reaches the hump. Flooring it (index.html, dashOff) takes the
-   suspension over from wherever it is and squats it on the rear wheel. */
-.nsc-susp {
-  transform-origin: 75px 50.6px;
-  animation: nscPitch 2.2s linear infinite;
-}
-.nsc-body {
-  animation: nscJiggle 0.24s ease-in-out infinite alternate;
-}
-.nsc-hop-f {
-  animation: nscHopF 2.2s linear infinite;
-}
-.nsc-hop-r {
-  animation: nscHopR 2.2s linear infinite;
-}
-.nsc-wheel {
-  position: absolute;
-  top: 40.3px;
-  width: 20.625px;
-  height: 20.625px;
-  animation: nscSpin 0.35s linear infinite;
-}
-.nsc-wheel svg {
-  width: 100%;
-  height: 100%;
-}
-.nsc-hop-r .nsc-wheel {
-  left: 19.7px;
-}
-.nsc-hop-f .nsc-wheel {
-  left: 107.8px;
-}
-/* The light bar (art: 7 × 4.5 at x 110 / 117, y 12.5) and its glow (r 9
-   at x 113 / 121, y 14), flashing red and blue in turn. */
-.nsc-light,
-.nsc-glow {
-  position: absolute;
-}
-.nsc-light {
-  top: 11.7px;
-  width: 6.6px;
-  height: 4.2px;
-  border-radius: 1.4px;
-}
-.nsc-glow {
-  top: 4.7px;
-  width: 16.9px;
-  height: 16.9px;
-  border-radius: 50%;
-  opacity: 0.6;
-  filter: blur(3.75px);
-}
-.nsc-light-r {
-  left: 103.1px;
-}
-.nsc-light-b {
-  left: 109.7px;
-}
-.nsc-glow-r {
-  left: 97.5px;
-}
-.nsc-glow-b {
-  left: 105px;
-}
-.nsc-light-r,
-.nsc-glow-r {
-  background: #ff3b3b;
-  animation: nscBlink 0.5s steps(1) infinite;
-}
-.nsc-light-b,
-.nsc-glow-b {
-  background: #3b82ff;
-  animation: nscBlink 0.5s steps(1) infinite reverse;
-}
-/* Shadow on the road (art: rx 72, ry 2.2 at 80, 65): stays put while the
-   body rides. */
-.nsc-shadow {
-  position: absolute;
-  left: 7.5px;
-  top: 58.9px;
-  width: 135px;
-  height: 4.1px;
-  border-radius: 50%;
-  background: #000;
-  opacity: 0.35;
-}
-[data-theme="light"] .nsc-shadow {
-  opacity: 0.12;
-}
-[data-theme="light"] .nsc-beam {
-  opacity: 0.55;
-}
-.nsc-puff {
-  position: absolute;
-  left: 18px;
-  bottom: 0;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--ink-faint);
-  opacity: 0;
-  animation: nscPuff 0.6s ease-out infinite;
-}
-.nsc-puff-2 {
-  animation-delay: 0.15s;
-}
-.nsc-puff-3 {
-  animation-delay: 0.3s;
-}
-.nsc-puff-4 {
-  animation-delay: 0.45s;
-}
-/* Front wheel puffs: smaller and fainter, mostly hidden behind the body. */
-.nsc-puff-f1,
-.nsc-puff-f2 {
-  left: 108px;
-  width: 10px;
-  height: 10px;
-}
-.nsc-puff-f2 {
-  animation-delay: 0.3s;
-}
-.nsc-speed {
-  position: absolute;
-  right: 100%;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--ink-faint);
-  transform-origin: right center;
-  animation: nscStreak 0.4s ease-out infinite;
-}
-.nsc-speed-1 {
-  top: 22px;
-  width: 34px;
-}
-.nsc-speed-2 {
-  top: 34px;
-  width: 52px;
-  animation-delay: 0.13s;
-}
-.nsc-speed-3 {
-  top: 46px;
-  width: 26px;
-  animation-delay: 0.26s;
-}
-@keyframes nscDrive {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(calc(100% + 150px));
-  }
-}
-@keyframes nscJiggle {
-  from {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(-0.8px);
-  }
-}
-/* Front wheel reaches the hump at ~42% of the loop, the rear at ~58%. */
-@keyframes nscHopF {
-  0%,
-  40%,
-  47%,
-  100% {
-    transform: translateY(0);
-  }
-  43.5% {
-    transform: translateY(-4px);
-  }
-}
-@keyframes nscHopR {
-  0%,
-  56%,
-  63%,
-  100% {
-    transform: translateY(0);
-  }
-  59.5% {
-    transform: translateY(-4px);
-  }
-}
-@keyframes nscPitch {
-  0%,
-  41%,
-  100% {
-    transform: none;
-  }
-  45% {
-    transform: translateY(-2.5px) rotate(-2.2deg);
-  }
-  50% {
-    transform: translateY(0.5px) rotate(0.9deg);
-  }
-  54% {
-    transform: translateY(-0.5px) rotate(-0.4deg);
-  }
-  57% {
-    transform: none;
-  }
-  61% {
-    transform: translateY(-2.5px) rotate(2deg);
-  }
-  66% {
-    transform: translateY(0.8px) rotate(-0.8deg);
-  }
-  71% {
-    transform: translateY(-0.4px) rotate(0.35deg);
-  }
-  76% {
-    transform: translateY(0.1px) rotate(-0.1deg);
-  }
-  80% {
-    transform: none;
-  }
-}
-@keyframes nscSpin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes nscBlink {
-  0% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.2;
-  }
-}
-@keyframes nscPuff {
-  0% {
-    opacity: 0.55;
-    transform: translate(0, 0) scale(0.4);
-  }
-  100% {
     opacity: 0;
-    transform: translate(-46px, -14px) scale(1.8);
+    transform: translateZ(480px);
   }
 }
-@keyframes nscStreak {
-  0% {
-    opacity: 0;
-    transform: translateX(0) scaleX(0.3);
-  }
-  30% {
-    opacity: 0.6;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(-24px) scaleX(1);
-  }
+
+/* The name sits on the lower half, so it folds away with it. Its letters
+   flip up one after another as the screen opens. */
+.nsc-splash-text {
+  position: absolute;
+  top: 100px;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 0 24px;
 }
-/* Reduced motion: park the truck in the middle of the road, no smoke, no
-   stars twinkling; the logo simply appears. */
-@media (prefers-reduced-motion: reduce) {
-  .nsc-lane,
-  .nsc-body,
-  .nsc-susp,
-  .nsc-hop-f,
-  .nsc-hop-r,
-  .nsc-wheel,
-  .nsc-light-r,
-  .nsc-light-b,
-  .nsc-glow-r,
-  .nsc-glow-b,
-  .nsc-letters > span,
-  .nsc-dots i {
-    animation: none;
-  }
-  .nsc-star {
-    animation: none;
-    opacity: 0.5;
-  }
-  .nsc-lane {
-    transform: translateX(calc(50% + 75px));
-  }
-  .nsc-puff,
-  .nsc-speed,
-  .nsc-brand-wave,
-  .nsc-dust {
-    display: none;
-  }
-  .nsc-brand-ring,
-  .nsc-brand-hands {
-    stroke-dashoffset: 0;
-  }
-  .nsc-brand-dot {
-    transform: none;
-  }
-  .nsc-splash.is-ready .nsc-brand,
-  .nsc-splash.is-ready .nsc-brand-hands {
-    animation: none;
-    opacity: 1;
-    transform: none;
-  }
-}
-/* Matches the header title, which it turns into. Its letters spring up one
-   after another as the screen opens. */
 .nsc-splash-title {
   position: relative;
   font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.01em;
   white-space: nowrap;
-  transform-origin: left center;
 }
 .nsc-letters > span {
   display: inline-block;
   white-space: pre;
-  animation: nscLetterIn 0.8s var(--ease-bouncy) backwards;
-  animation-delay: calc(var(--d) * 26ms + 120ms);
+  transform-origin: 50% 100%;
+  animation: nscLetterIn 0.7s var(--ease-snappy) backwards;
+  animation-delay: calc(var(--d) * 22ms + 150ms);
 }
 @keyframes nscLetterIn {
   from {
     opacity: 0;
-    transform: translateY(16px) rotate(10deg) scale(0.6);
+    transform: perspective(300px) rotateX(-75deg) translateY(4px);
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: perspective(300px) rotateX(0deg) translateY(0);
   }
 }
 .nsc-splash-sub {
   font-size: 13px;
   color: var(--ink-faint);
+  transition: opacity 0.3s ease;
+}
+.nsc-splash.is-ready .nsc-splash-sub {
+  opacity: 0;
 }
 /* "Loading" with three dots hopping in turn, each under gravity. */
 .nsc-dots {
@@ -1074,6 +817,49 @@ pre.mono {
     animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
   }
 }
+/* Reduced motion: the icon whole and still, facing you, with no rings;
+   it fades away when the app is ready. */
+@media (prefers-reduced-motion: reduce) {
+  .nsc-float,
+  .nsc-obj,
+  .nsc-spin,
+  .nsc-glow i,
+  .nsc-letters > span,
+  .nsc-dots i {
+    animation: none;
+  }
+  .nsc-obj,
+  .nsc-layer {
+    transform: none;
+  }
+  .nsc-tunnel,
+  .nsc-floor,
+  .nsc-side {
+    display: none;
+  }
+  .nsc-arc,
+  .nsc-hands {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* While the splash is up, screen entrances wait, so the cards come in as it
+   opens rather than hidden underneath it. On that first entrance
+   (.nsc-intro) they come up out of the depth the screen opened onto,
+   tipped back a little, a little slower and more staggered (see nscRise,
+   which these variables steer; changing them doesn't restart anything). */
+.nsc-booting #root * {
+  animation-play-state: paused !important;
+}
+.nsc-intro {
+  --rise-from: 18px;
+  --rise-z: -220px;
+  --rise-tilt: 9deg;
+  --rise-dur: 0.9s;
+  --rise-step: 0.07s;
+  --header-z: -90px;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1367,13 +1153,17 @@ button:focus-visible {
    Entrances use fill-mode "backwards" (never "both"): a transform left on a
    screen after it lands would turn it into the containing block for the
    fixed-position sheets opened inside it. */
+/* A plain rise by default; .nsc-intro adds depth (--rise-z, --rise-tilt).
+   Both ends carry the same functions, so they interpolate as numbers. */
 @keyframes nscRise {
   from {
-    transform: translateY(var(--rise-from, 22px));
+    transform: perspective(1000px)
+      translate3d(0, var(--rise-from, 22px), var(--rise-z, 0px))
+      rotateX(var(--rise-tilt, 0deg));
     opacity: 0;
   }
   to {
-    transform: none;
+    transform: perspective(1000px) translate3d(0, 0, 0) rotateX(0deg);
     opacity: 1;
   }
 }
@@ -1454,12 +1244,13 @@ button:focus-visible {
   animation-delay: calc(var(--rise-step, 0.05s) * 2);
 }
 
-/* App chrome. The header only fades (no movement), so the splash can
-   measure where its logo will land while the header is still hidden. The
-   tab bar slides up into place; the footer settles in after the cards.
-   The header is solid, not frosted glass: it runs up under the status bar
-   and Dynamic Island, and a backdrop blur there smeared whatever scrolled
-   beneath it. Its hairline only shows once the page has scrolled. */
+/* App chrome. The header fades in, coming forward out of the depth on
+   launch (--header-z, set by .nsc-intro); the tab bar slides up into
+   place; the footer settles in after the cards. The header is solid, not
+   frosted glass: it runs up under the status bar and Dynamic Island, and a
+   backdrop blur there smeared whatever scrolled beneath it (the status bar
+   itself takes its colour from .nsc-statusbar). Its hairline only shows
+   once the page has scrolled. */
 .nsc-header {
   position: sticky;
   top: 0;
@@ -1470,7 +1261,17 @@ button:focus-visible {
     background-color 0.18s ease,
     border-color 0.2s ease,
     box-shadow 0.2s ease;
-  animation: nscFadeIn 0.45s ease-out backwards;
+  animation: nscHeaderIn 0.8s var(--ease-snappy) backwards;
+}
+@keyframes nscHeaderIn {
+  from {
+    opacity: 0;
+    transform: perspective(1000px) translateZ(var(--header-z, 0px));
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1000px) translateZ(0);
+  }
 }
 .nsc-header.is-scrolled {
   border-bottom-color: var(--line-soft);
