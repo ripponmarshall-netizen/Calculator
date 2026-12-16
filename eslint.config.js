@@ -12,6 +12,8 @@ module.exports = [
         navigator: "readonly",
         console: "readonly",
         setTimeout: "readonly",
+        clearTimeout: "readonly",
+        Response: "readonly",
         Date: "readonly",
         Blob: "readonly",
         URL: "readonly",

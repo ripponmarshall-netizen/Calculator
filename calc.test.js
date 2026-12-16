@@ -2524,16 +2524,27 @@ let swChecks = Promise.resolve();
   const local = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
     .map((m) => m[1])
     .filter((u) => !/^https?:/.test(u));
-  for (const u of local) {
+  // The loader in index.html fetches the app's code by name (FILES), and
+  // Babel by URL, rather than through src attributes.
+  const files = JSON.parse(
+    html.match(/var FILES = (\[[\s\S]*?\]);/)[1].replace(/,\s*\]/, "]"),
+  );
+  assert.ok(files.length > 10 && files.includes("app.jsx"), "loader FILES");
+  for (const u of [...local, ...files]) {
     assert.ok(
       assets.includes("./" + u.replace(/^\.\//, "")),
       `index.html loads ${u} but sw.js doesn't precache it`,
     );
   }
+  for (const u of new Set(html.match(/https:\/\/unpkg\.com\/[^"'\s]+/g))) {
+    assert.ok(swSrc.includes(`"${u}"`), `sw.js doesn't precache ${u}`);
+  }
 
   // The app shell is network-first. A failed response (404/5xx during a
   // deploy) must not replace the cached index.html, or the next offline start
-  // opens an error page instead of the app.
+  // opens an error page instead of the app. A slow network doesn't hold up
+  // a launch: after SLOW_MS the saved copy opens, and the network's copy
+  // still replaces it for next time.
   const handlers = {};
   const puts = [];
   const cache = {
@@ -2542,6 +2553,8 @@ let swChecks = Promise.resolve();
       return Promise.resolve();
     },
   };
+  let saved;
+  const timers = [];
   const ctx = {
     self: {
       addEventListener: (t, fn) => {
@@ -2551,46 +2564,84 @@ let swChecks = Promise.resolve();
     },
     caches: {
       open: () => Promise.resolve(cache),
-      match: () => Promise.resolve(undefined),
+      match: () => Promise.resolve(saved),
     },
     URL,
     Promise,
+    // Timers run only when a test says so (fire), so "slow" is exact.
+    setTimeout: (fn) => timers.push(fn),
+    clearTimeout: () => {},
+    Response: { error: () => ({ ok: false, status: 0, error: true }) },
     fetch: null,
   };
   vm.runInNewContext(swSrc, ctx);
-  const navigate = async (status) => {
+  const page = (status) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    clone() {
+      return this;
+    },
+  });
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const fire = () => timers.splice(0).forEach((fn) => fn());
+  const navigate = (network, savedCopy) => {
     puts.length = 0;
-    ctx.fetch = () =>
-      Promise.resolve({
-        ok: status >= 200 && status < 300,
-        status,
-        clone() {
-          return this;
-        },
-      });
+    timers.length = 0;
+    saved = savedCopy;
+    ctx.fetch = () => network;
+    const kept = [];
     let responded;
     handlers.fetch({
       request: { method: "GET", url: "https://x.test/night-shift-calculator/" },
+      preloadResponse: undefined,
       respondWith: (p) => {
         responded = p;
       },
+      waitUntil: (p) => kept.push(p),
     });
-    await responded;
-    await new Promise((r) => setTimeout(r, 0));
-    return puts.length;
+    return { responded, kept };
   };
   swChecks = (async () => {
-    assert.strictEqual(await navigate(200), 1, "a good index.html is cached");
-    assert.strictEqual(
-      await navigate(404),
-      0,
-      "a 404 index.html is not cached",
-    );
-    assert.strictEqual(
-      await navigate(503),
-      0,
-      "a 503 index.html is not cached",
-    );
+    for (const [status, cached] of [
+      [200, 1],
+      [404, 0],
+      [503, 0],
+    ]) {
+      const res = page(status);
+      const { responded, kept } = navigate(Promise.resolve(res));
+      assert.strictEqual(await responded, res, `the network's ${status}`);
+      await Promise.all(kept);
+      assert.strictEqual(
+        puts.length,
+        cached,
+        `a ${status} index.html is ${cached ? "" : "not "}cached`,
+      );
+    }
+    // Slow network: the saved copy opens once SLOW_MS passes, and the
+    // network's copy, when it comes, is saved for next time.
+    const old = { saved: true };
+    let arrive;
+    const late = new Promise((r) => (arrive = r));
+    let { responded, kept } = navigate(late, old);
+    let opened = null;
+    responded.then((r) => (opened = r));
+    await tick();
+    assert.strictEqual(opened, null, "waits for the network at first");
+    fire();
+    await tick();
+    assert.strictEqual(opened, old, "opens the saved copy when slow");
+    arrive(page(200));
+    await Promise.all(kept);
+    assert.strictEqual(puts.length, 1, "the late copy is saved");
+    // Slow, and nothing saved yet (first visit): it waits for the network.
+    ({ responded, kept } = navigate(Promise.resolve(page(200)), undefined));
+    fire();
+    assert.strictEqual((await responded).status, 200, "first visit waits");
+    // Offline: the saved copy, or an error if there's none.
+    ({ responded } = navigate(Promise.reject(new Error("offline")), old));
+    assert.strictEqual(await responded, old, "offline opens the saved copy");
+    ({ responded } = navigate(Promise.reject(new Error("offline")), undefined));
+    assert.ok((await responded).error, "offline with nothing saved");
   })();
 }
 

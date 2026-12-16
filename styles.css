@@ -331,155 +331,37 @@ pre.mono {
    loading arc and faint rings drift up out of the distance. When the app
    has mounted, .is-ready turns the icon to face you (index.html takes it
    over from wherever the rock has it), the layers click down onto the
-   tile, the arc closes into the ring and the hands wind to the hour.
-   .is-opening then splits the screen across the middle with a line of
-   light: the two halves fold back into the screen, the icon flies past the
-   camera, and the page comes up out of the depth behind (.nsc-intro).
+   tile, the arc closes into the ring and the hands wind to the hour. Then
+   index.html opens it into the app as iOS opens an app from its icon (see
+   reveal): .is-opening drops this screen behind the app, which grows out
+   of the icon in a rounded window (#nsc-app.is-revealing, .nsc-cover).
    .is-leaving is the plain fade for reduced motion. See nscSplashDone. */
 .nsc-splash {
-  /* Where the screen splits, and the icon sits. */
+  /* Where the icon sits. */
   --mid: 46%;
   position: fixed;
   inset: 0;
   z-index: 200;
   overflow: hidden;
-  /* Solid, not left to the halves, so iOS colours the status bar from it
-     (see .nsc-statusbar). */
+  /* Solid, so iOS colours the status bar from it (see .nsc-statusbar). */
   background-color: var(--bg);
-  perspective: 1000px;
-  perspective-origin: 50% var(--mid);
   transition:
     opacity 0.35s ease,
     visibility 0s linear 0.35s;
 }
+/* Behind the app (which paints its own background inside the window), so
+   the window opens over it. */
 .nsc-splash.is-opening {
-  background-color: transparent;
+  z-index: -1;
   pointer-events: none;
+}
+.nsc-splash.is-opening .nsc-scene {
+  visibility: hidden;
 }
 .nsc-splash.is-leaving {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-}
-
-/* The two halves of the screen, hinged along its top and bottom edges. A
-   faint warm light lies along the seam between them, like a horizon. */
-.nsc-half {
-  --seam-glow: color-mix(in oklab, var(--accent) 7%, var(--bg));
-  position: absolute;
-  left: 0;
-  right: 0;
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-}
-.nsc-half-t {
-  top: 0;
-  height: var(--mid);
-  transform-origin: 50% 0;
-  background: linear-gradient(to top, var(--seam-glow), var(--bg) 45%);
-}
-/* Overlaps the top half by a pixel, so no hairline shows between them. */
-.nsc-half-b {
-  top: calc(var(--mid) - 1px);
-  bottom: 0;
-  transform-origin: 50% 100%;
-  background: linear-gradient(to bottom, var(--seam-glow), var(--bg) 45%);
-}
-/* Each half darkens as it turns away from the light. */
-.nsc-half::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: #000;
-  opacity: 0;
-  pointer-events: none;
-}
-/* Folded back into the screen until their far edges pass out of sight
-   (about 115° on a phone; further allows for a tall iPad), fading at the
-   end so nothing is left showing on any screen. */
-.nsc-splash.is-opening .nsc-half-t {
-  animation: nscFoldT 0.95s cubic-bezier(0.65, 0, 0.35, 1) 0.18s forwards;
-}
-.nsc-splash.is-opening .nsc-half-b {
-  animation: nscFoldB 0.95s cubic-bezier(0.65, 0, 0.35, 1) 0.18s forwards;
-}
-.nsc-splash.is-opening .nsc-half::after {
-  animation: nscShade 0.95s ease-in 0.18s forwards;
-}
-@keyframes nscFoldT {
-  75% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: rotateX(-125deg);
-  }
-}
-@keyframes nscFoldB {
-  75% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: rotateX(125deg);
-  }
-}
-@keyframes nscShade {
-  to {
-    opacity: 0.45;
-  }
-}
-
-/* The line of light the screen splits along: it runs out from the middle,
-   then fades as the halves part. */
-.nsc-seam {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(var(--mid) - 0.5px);
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    var(--accent) 25%,
-    var(--accent) 75%,
-    transparent
-  );
-  opacity: 0;
-}
-.nsc-seam::before {
-  content: "";
-  position: absolute;
-  left: 10%;
-  right: 10%;
-  top: -8px;
-  bottom: -8px;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in oklab, var(--accent) 40%, transparent),
-    transparent
-  );
-}
-.nsc-splash.is-opening .nsc-seam {
-  animation: nscSeam 0.8s forwards;
-}
-@keyframes nscSeam {
-  0% {
-    opacity: 0;
-    transform: scaleX(0.1);
-    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-  30% {
-    opacity: 1;
-    transform: none;
-  }
-  45% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: none;
-  }
 }
 
 /* A soft glow behind the icon, breathing with the rock. */
@@ -489,7 +371,6 @@ pre.mono {
   top: var(--mid);
   width: 0;
   height: 0;
-  transition: opacity 0.3s ease;
 }
 .nsc-glow i {
   position: absolute;
@@ -504,9 +385,6 @@ pre.mono {
     transparent
   );
   animation: nscBreathe 4.4s ease-in-out infinite;
-}
-.nsc-splash.is-opening .nsc-glow {
-  opacity: 0;
 }
 @keyframes nscBreathe {
   0%,
@@ -568,8 +446,7 @@ pre.mono {
   }
 }
 
-/* The icon is one 3D object. .nsc-dolly flies it past the camera at the
-   end, .nsc-float bobs it, .nsc-obj rocks it. */
+/* The icon is one 3D object: .nsc-float bobs it, .nsc-obj rocks it. */
 .nsc-scene {
   position: absolute;
   left: 50%;
@@ -578,26 +455,20 @@ pre.mono {
   height: 0;
   perspective: 700px;
 }
-.nsc-dolly,
 .nsc-float,
 .nsc-obj {
   position: absolute;
   transform-style: preserve-3d;
 }
-.nsc-dolly {
+.nsc-float {
   left: -56px;
   top: -56px;
   width: 112px;
   height: 112px;
-}
-.nsc-float,
-.nsc-obj {
-  inset: 0;
-}
-.nsc-float {
   animation: nscBob 2.2s ease-in-out infinite alternate;
 }
 .nsc-obj {
+  inset: 0;
   animation: nscRock 4.4s ease-in-out infinite;
 }
 @keyframes nscBob {
@@ -649,10 +520,11 @@ pre.mono {
   inset: 0;
 }
 /* The tile: its face (icon-192.svg's rounded square, rx 42 of 192), with a
-   faint highlight across it that catches the light as it turns, on five
-   thin slices that give it its edge. The highlight is painted on the face,
-   not a layer clipped to it: a clipped layer inside a 3D scene can render
-   as a dark stripe. */
+   faint highlight and edge that catch the light as it turns, on five thin
+   slices that give it its edge. The highlight is painted on the face, not
+   a layer clipped to it (a clipped layer inside a 3D scene can render as a
+   dark stripe), and fades once the icon faces you, so the face matches the
+   flat copy the window opens from. */
 .nsc-side,
 .nsc-face {
   border-radius: 24.5px;
@@ -665,8 +537,24 @@ pre.mono {
   background: #121214;
 }
 .nsc-face {
-  background: linear-gradient(115deg, #0b0b0c 35%, #19191b 50%, #0b0b0c 65%);
+  background: #0b0b0c;
+}
+.nsc-face::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.055) 50%,
+    transparent 65%
+  );
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  transition: opacity 0.5s ease;
+}
+.nsc-splash.is-ready .nsc-face::before {
+  opacity: 0;
 }
 /* Ring, hands and dot, each hanging in front of the tile (--z). Ready,
    they come down onto it without overshooting (a layer that swung past the
@@ -674,7 +562,7 @@ pre.mono {
    iOS can't tell which to draw on top. */
 .nsc-layer {
   transform: translateZ(var(--z));
-  transition: transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 0.65s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .nsc-layer svg {
   display: block;
@@ -701,7 +589,7 @@ pre.mono {
 .nsc-arc {
   stroke-dasharray: 377;
   stroke-dashoffset: 290;
-  transition: stroke-dashoffset 0.6s cubic-bezier(0.45, 0, 0.2, 1);
+  transition: stroke-dashoffset 0.45s cubic-bezier(0.45, 0, 0.2, 1);
 }
 .nsc-splash.is-ready .nsc-arc {
   stroke-dashoffset: 0;
@@ -716,8 +604,8 @@ pre.mono {
 }
 .nsc-splash.is-ready .nsc-hands {
   animation:
-    nscDraw 0.3s ease-out 0.25s forwards,
-    nscWind 0.9s var(--ease-snappy) 0.25s backwards;
+    nscDraw 0.25s ease-out 0.1s forwards,
+    nscWind 0.6s var(--ease-snappy) 0.1s backwards;
 }
 @keyframes nscWind {
   from {
@@ -727,25 +615,10 @@ pre.mono {
     transform: rotate(0deg);
   }
 }
-/* Opening: the icon flies on past the camera, fading as it goes. */
-.nsc-splash.is-opening .nsc-dolly {
-  animation: nscDolly 0.75s cubic-bezier(0.55, 0, 0.9, 0.4) 0.1s forwards;
-}
-@keyframes nscDolly {
-  40% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateZ(480px);
-  }
-}
-
-/* The name sits on the lower half, so it folds away with it. Its letters
-   flip up one after another as the screen opens. */
+/* The name, under the icon. Its letters flip up one after another. */
 .nsc-splash-text {
   position: absolute;
-  top: 100px;
+  top: calc(var(--mid) + 100px);
   left: 0;
   right: 0;
   display: flex;
@@ -765,8 +638,8 @@ pre.mono {
   display: inline-block;
   white-space: pre;
   transform-origin: 50% 100%;
-  animation: nscLetterIn 0.7s var(--ease-snappy) backwards;
-  animation-delay: calc(var(--d) * 22ms + 150ms);
+  animation: nscLetterIn 0.55s var(--ease-snappy) backwards;
+  animation-delay: calc(var(--d) * 16ms + 100ms);
 }
 @keyframes nscLetterIn {
   from {
@@ -843,21 +716,53 @@ pre.mono {
   }
 }
 
-/* While the splash is up, screen entrances wait, so the cards come in as it
-   opens rather than hidden underneath it. On that first entrance
-   (.nsc-intro) they come up out of the depth the screen opened onto,
-   tipped back a little, a little slower and more staggered (see nscRise,
-   which these variables steer; changing them doesn't restart anything). */
+/* While the splash is up, screen entrances wait, so nothing plays hidden
+   under it. The window opens on the page as it is (.nsc-intro holds the
+   cards still: nscRise reads these variables, and changing them restarts
+   nothing), and the tab bar rises into place as the window lands. */
 .nsc-booting #root * {
   animation-play-state: paused !important;
 }
 .nsc-intro {
-  --rise-from: 18px;
-  --rise-z: -220px;
-  --rise-tilt: 9deg;
-  --rise-dur: 0.9s;
-  --rise-step: 0.07s;
-  --header-z: -90px;
+  --rise-from: 0px;
+  --rise-o: 1;
+  --dock-delay: 0.66s;
+}
+/* The app while it opens out of the icon (index.html, reveal): it paints
+   its own background inside the window, and scales from its top left
+   corner (the window's maths assumes so). */
+#nsc-app.is-revealing {
+  position: relative;
+  background: var(--bg);
+  transform-origin: 0 0;
+}
+/* The icon's face, flat, filling the window as it starts to open; it
+   clears as the window grows, its clock first. Its opacity is only ever
+   set by that animation. */
+.nsc-cover {
+  position: absolute;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0b0b0c;
+  opacity: 0;
+  pointer-events: none;
+}
+.nsc-cover svg {
+  flex: none;
+}
+/* Dims the loading screen behind the opening window, as the Home Screen
+   dims behind an opening app. Its opacity is only ever set by reveal. */
+.nsc-dim {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+:root[data-theme="light"] .nsc-dim {
+  background: rgba(0, 0, 0, 0.16);
 }
 
 .sr-only {
@@ -1153,17 +1058,14 @@ button:focus-visible {
    Entrances use fill-mode "backwards" (never "both"): a transform left on a
    screen after it lands would turn it into the containing block for the
    fixed-position sheets opened inside it. */
-/* A plain rise by default; .nsc-intro adds depth (--rise-z, --rise-tilt).
-   Both ends carry the same functions, so they interpolate as numbers. */
+/* .nsc-intro turns it off (no distance, no fade) while the app opens. */
 @keyframes nscRise {
   from {
-    transform: perspective(1000px)
-      translate3d(0, var(--rise-from, 22px), var(--rise-z, 0px))
-      rotateX(var(--rise-tilt, 0deg));
-    opacity: 0;
+    transform: translateY(var(--rise-from, 22px));
+    opacity: var(--rise-o, 0);
   }
   to {
-    transform: perspective(1000px) translate3d(0, 0, 0) rotateX(0deg);
+    transform: none;
     opacity: 1;
   }
 }
@@ -1244,13 +1146,13 @@ button:focus-visible {
   animation-delay: calc(var(--rise-step, 0.05s) * 2);
 }
 
-/* App chrome. The header fades in, coming forward out of the depth on
-   launch (--header-z, set by .nsc-intro); the tab bar slides up into
-   place; the footer settles in after the cards. The header is solid, not
-   frosted glass: it runs up under the status bar and Dynamic Island, and a
-   backdrop blur there smeared whatever scrolled beneath it (the status bar
-   itself takes its colour from .nsc-statusbar). Its hairline only shows
-   once the page has scrolled. */
+/* App chrome. The header has no entrance of its own: it only appears at
+   launch, where the window opening out of the icon brings it in. The tab
+   bar slides up into place; the footer settles in after the cards. The
+   header is solid, not frosted glass: it runs up under the status bar and
+   Dynamic Island, and a backdrop blur there smeared whatever scrolled
+   beneath it (the status bar itself takes its colour from
+   .nsc-statusbar). Its hairline only shows once the page has scrolled. */
 .nsc-header {
   position: sticky;
   top: 0;
@@ -1261,17 +1163,6 @@ button:focus-visible {
     background-color 0.18s ease,
     border-color 0.2s ease,
     box-shadow 0.2s ease;
-  animation: nscHeaderIn 0.8s var(--ease-snappy) backwards;
-}
-@keyframes nscHeaderIn {
-  from {
-    opacity: 0;
-    transform: perspective(1000px) translateZ(var(--header-z, 0px));
-  }
-  to {
-    opacity: 1;
-    transform: perspective(1000px) translateZ(0);
-  }
 }
 .nsc-header.is-scrolled {
   border-bottom-color: var(--line-soft);
@@ -1306,7 +1197,8 @@ button:focus-visible {
     visibility 0s linear 0.2s;
 }
 .nsc-dock {
-  animation: nscDockIn 0.8s var(--ease-bouncy) 0.18s backwards;
+  animation: nscDockIn 0.8s var(--ease-bouncy) var(--dock-delay, 0.18s)
+    backwards;
 }
 .nsc-footer {
   animation: nscFadeIn 0.5s ease-out 0.3s backwards;
