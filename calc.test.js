@@ -2645,6 +2645,58 @@ let swChecks = Promise.resolve();
   })();
 }
 
+// Formatting: the cached Intl formatters give exactly what toLocaleString
+// and toLocaleDateString gave, which is what every screen and record
+// sheet was written against.
+{
+  const H = require("./helpers.jsx");
+  const loc = (v, o) => v.toLocaleString("en-JM", o);
+  const two = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  for (let i = -2000; i <= 2000; i++) {
+    const v = i * 137.913 + (i % 7) / 3;
+    const a = Math.abs(v);
+    const money = "$" + loc(a, two);
+    assert.strictEqual(
+      H.fmt(v),
+      v < 0 && money !== "$0.00" ? "−" + money : money,
+    );
+    assert.strictEqual(H.fmtH(v), loc(v, two));
+    assert.strictEqual(
+      H.fmtH0(v / 100),
+      loc(Math.round(v) / 100, { maximumFractionDigits: 2 }),
+    );
+    assert.strictEqual(H.numFmt(Math.round(a), 0, 3), loc(Math.round(a)));
+  }
+  assert.strictEqual(H.fmtShort(2612345), "$2.61M");
+  assert.strictEqual(H.fmtShort(-1500), "−$1.5k");
+  assert.strictEqual(H.fmtHM(25 / 3), "8h\u00a020m");
+  const day = new Date(2026, 11, 16, 15, 5);
+  for (const o of [
+    { weekday: "long", month: "long", day: "numeric" },
+    { weekday: "short", month: "short", day: "numeric" },
+    { month: "short", day: "numeric", year: "numeric" },
+    { month: "short", year: "numeric" },
+  ]) {
+    assert.strictEqual(H.fmtDate(day, o), day.toLocaleDateString("en-US", o));
+  }
+  const withTime = {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  };
+  assert.strictEqual(
+    H.fmtDate(day, withTime),
+    day.toLocaleString("en-US", withTime),
+  );
+  // A corrupt saved date reads as before instead of throwing.
+  assert.strictEqual(
+    H.fmtDate(new Date("nope"), { month: "short" }),
+    "Invalid Date",
+  );
+}
+
 swChecks.then(
   () => console.log("calc tests passed"),
   (err) => {

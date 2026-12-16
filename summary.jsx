@@ -47,8 +47,12 @@ function PaySummary({ period, totals, mode, basicDistance, tax, shiftDays, saveS
   // Shifts worked, short ones included (leave has its own fact).
   const worked = (totals.shifts || []).filter((s) => !s.given && !isLeave(s.duty)).length;
 
+  // Swipe the period and its total sideways to step to the next or last.
+  const swipeRef = useSwipePeriod(onShiftPeriod);
+
   return (
     <Card style={{ padding: 20 }}>
+      <div ref={swipeRef} className="nsc-swipe">
       <PeriodNav period={period} onShift={onShiftPeriod} style={{ marginBottom: 12 }} />
 
       <div ref={heroRef} className="nsc-hero">
@@ -103,6 +107,7 @@ function PaySummary({ period, totals, mode, basicDistance, tax, shiftDays, saveS
           </div>
         </Collapse>
       </div>
+      </div>
 
       <div style={{ marginTop: 10 }} onPointerLeave={() => setPart(null)}>
         <PartRow k="allow" label="Allowances" hint="SP1, SP2, meal, taxi" value={totals.allowanceSubtotal}
@@ -127,7 +132,7 @@ function PaySummary({ period, totals, mode, basicDistance, tax, shiftDays, saveS
           <Row label="Hourly rate" value={fmt(totals.hourlyRate)} formula onClick={() => showMath("Hourly rate", `Monthly Basic ÷ ${totals.rates.threshold}\n${fmt(totals.monthlyBasic)} ÷ ${totals.rates.threshold}`, totals.hourlyRate)} />
         </PartRow>
 
-        <PartRow k="extra" label="Extra hours" hint="overtime + holiday" value={totals.extraSubtotal}
+        <PartRow k="extra" label="Extra hours" hint={extra > 0 ? `overtime + holiday · ${extra} extra` : "overtime + holiday"} value={totals.extraSubtotal}
           open={openSec.extra} onToggle={() => toggle("extra")} dim={part && part !== "extra"} onEnter={() => setPart("extra")}>
           <Row label="Total hours" value={hrs(totals.totalHours)} />
           {totals.exchangedShifts > 0 && <Row label="Exchange leave (not counted)" value={hrs(totals.exchangedHours)} faint />}
@@ -135,14 +140,14 @@ function PaySummary({ period, totals, mode, basicDistance, tax, shiftDays, saveS
           <Row label="Non-holiday hours" value={hrs(totals.nonHolidayHours)} />
           <Row label={`${byMin ? "Time" : "Hours"} over ${thrLabel}`} value={hrs(totals.otHours)} formula onClick={() => showMath(byMin ? "Overtime time" : "Overtime hours",
             byMin
-              ? `Non-holiday time − threshold, in whole minutes\n${hrs(totals.nonHolidayHours)} − ${thrLabel} (clamped ≥ 0)\n= ${Math.round(totals.otHours * 60).toLocaleString("en-JM")} minutes`
+              ? `Non-holiday time − threshold, in whole minutes\n${hrs(totals.nonHolidayHours)} − ${thrLabel} (clamped ≥ 0)\n= ${numFmt(Math.round(totals.otHours * 60), 0, 3)} minutes`
               : `Non-holiday hours − threshold\n${fmtH(totals.nonHolidayHours)} − ${totals.rates.threshold} (clamped ≥ 0)`,
             totals.otHours, "h")} />
           <Row label="Holiday pay (×2)" value={fmt(totals.holidayPay)} formula onClick={() => showMath("Holiday pay", byMin
-            ? `${hrs(totals.holidayHours)} (${Math.round(totals.holidayHours * 60).toLocaleString("en-JM")} min) × ${fmt(totals.hourlyRate / 60)}/min × 2`
+            ? `${hrs(totals.holidayHours)} (${numFmt(Math.round(totals.holidayHours * 60), 0, 3)} min) × ${fmt(totals.hourlyRate / 60)}/min × 2`
             : `${fmtH(totals.holidayHours)} hours × ${fmt(totals.hourlyRate)}/h × 2`, totals.holidayPay)} />
           <Row label="Overtime pay (×1.5)" value={fmt(totals.overtimePay)} formula onClick={() => showMath("Overtime pay", byMin
-            ? `${hrs(totals.otHours)} (${Math.round(totals.otHours * 60).toLocaleString("en-JM")} min) × ${fmt(totals.hourlyRate / 60)}/min × 1.5\n(${fmt(totals.hourlyRate)}/h ÷ 60 = ${fmt(totals.hourlyRate / 60)}/min)`
+            ? `${hrs(totals.otHours)} (${numFmt(Math.round(totals.otHours * 60), 0, 3)} min) × ${fmt(totals.hourlyRate / 60)}/min × 1.5\n(${fmt(totals.hourlyRate)}/h ÷ 60 = ${fmt(totals.hourlyRate / 60)}/min)`
             : `${fmtH(totals.otHours)} hours × ${fmt(totals.hourlyRate)}/h × 1.5`, totals.overtimePay)} />
           {/* Extra shifts are time, not a pay line: their hours are already
               in the total above, and overtime is only the time over the
@@ -178,19 +183,13 @@ function PaySummary({ period, totals, mode, basicDistance, tax, shiftDays, saveS
         <div style={{ fontSize: 12, color: "var(--ink-faint)", padding: "8px 2px 0" }}>Tap a line marked ƒ to see how it's worked out.</div>
       </Collapse>
 
-      {/* The period at a glance; the shift breakdown has every line. */}
+      {/* The period at a glance: two figures. Everything else (extra
+          shifts, holiday and overtime time, leave and duties) is in the
+          parts above and the shift breakdown below. */}
       {shiftDays > 0 ? (
         <div className="nsc-facts" style={{ marginTop: 12 }}>
           <Fact value={worked} label={worked === 1 ? "shift" : "shifts"} />
           <Fact value={fmtDur(totals.totalHours, totals.rates)} label="total" />
-          {extra > 0 && <Fact value={extra} label={`extra · ${fmtHM(totals.extraHours)}`} tone="var(--extra)" />}
-          {sdOt > 0 && <Fact value={fmtHM(sdOt)} label="after SD" />}
-          {totals.holidayHours > 0 && <Fact value={fmtDur(totals.holidayHours, totals.rates)} label="holiday" tone="var(--holiday)" />}
-          {totals.otHours > 0 && <Fact value={fmtDur(totals.otHours, totals.rates)} label="overtime" />}
-          {totals.leaveShifts > 0 && <Fact value={totals.leaveShifts} label="on leave" />}
-          {totals.duties?.orderly > 0 && <Fact value={totals.duties.orderly} label="orderly" />}
-          {totals.duties?.exchangeFor > 0 && <Fact value={totals.duties.exchangeFor} label="exchange for" />}
-          {totals.exchangedShifts > 0 && <Fact value={totals.exchangedShifts} label="exchange leave" />}
         </div>
       ) : (
         <div style={{ fontSize: 13, color: "var(--ink-dim)", marginTop: 12 }}>No shifts logged yet</div>
@@ -214,11 +213,10 @@ function PaySummary({ period, totals, mode, basicDistance, tax, shiftDays, saveS
 }
 
 /* One figure about the period, as a small pill: the value, then what it
-   is. tone marks the kind (extra, holiday) with a dot, never the text. */
-function Fact({ value, label, tone }) {
+   is. */
+function Fact({ value, label }) {
   return (
     <span className="nsc-fact">
-      {tone && <span aria-hidden className="nsc-fact-dot" style={{ background: tone }} />}
       <span className="mono" style={{ color: "var(--ink)", fontWeight: 600 }}>{value}</span> {label}
     </span>
   );

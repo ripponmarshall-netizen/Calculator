@@ -90,7 +90,7 @@ function YTDDashboard({ snapshots }) {
 }
 
 /* Year totals to one decimal ("25.7h"), short enough for a third-width tile. */
-const hrs1 = (n) => (Math.round((Number(n) || 0) * 10) / 10).toLocaleString("en-JM", { maximumFractionDigits: 1 }) + "h";
+const hrs1 = (n) => numFmt(Math.round((Number(n) || 0) * 10) / 10, 0, 1) + "h";
 
 function KpiTile({ label, value, sub, small, wide, dot, square }) {
   return (

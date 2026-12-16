@@ -4,7 +4,7 @@
    to edit it. The full version is Home's "Your shifts" card: it folds shut
    to one line (open / onToggle) and adds Auto-fill, Templates, Setup,
    long-press copy and the period's rotation and holidays. */
-function Calendar({ period, entries, mode, onOpenDay, totals, highlight, onAutofill, onTemplates, onSetup, clipboard, copyDay, pasteDay, cancelCopy, rotationAnchor, onClearRotation, compact, open = true, onToggle }) {
+function Calendar({ period, entries, mode, onOpenDay, onQuickAdd, totals, highlight, onAutofill, onTemplates, onSetup, clipboard, copyDay, pasteDay, cancelCopy, rotationAnchor, onClearRotation, compact, open = true, onToggle }) {
   // Counts each time the calendar opens (not when it shuts), so the days
   // cascade in again as it opens but stay in place while it folds away.
   const [opens, setOpens] = React.useState(0);
@@ -63,7 +63,7 @@ function Calendar({ period, entries, mode, onOpenDay, totals, highlight, onAutof
           const isClipboardSource = canCopy && clipboard && clipboard.srcKey === key;
           const isPasteTarget = canCopy && !!clipboard && !has;
           const isToday = key === todayKey;
-          const dateStr = (isToday ? "Today, " : "") + d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+          const dateStr = (isToday ? "Today, " : "") + fmtDate(d, { weekday: "long", month: "long", day: "numeric" });
           const shiftList = SHIFTS.filter((s) => e?.[s.k]).map((s) => {
             const duty = shiftDuty(e, s.k);
             return (extras.includes(s.k) ? "overtime " : "") + SHIFT_LABEL[s.k] + (duty ? ` (${DUTY_TYPES[duty].label})` : "")
@@ -80,6 +80,9 @@ function Calendar({ period, entries, mode, onOpenDay, totals, highlight, onAutof
               isClipboardActive={canCopy && !!clipboard}
               onTap={() => {
                 if (isPasteTarget) pasteDay(key);
+                // An empty day is most often an extra shift to add: a quick
+                // pick of the shift, with the full editor one tap further.
+                else if (!has && onQuickAdd) onQuickAdd(d);
                 else onOpenDay(d);
               }}
               onLongPress={() => { if (canCopy && has && !clipboard) copyDay(key); }}
@@ -233,7 +236,7 @@ function Calendar({ period, entries, mode, onOpenDay, totals, highlight, onAutof
       {hasRotationIn(rotationAnchor, period) && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 16px 12px", borderTop: "1px solid var(--line-soft)", fontSize: 12.5, color: "var(--ink-dim)" }}>
           <span style={{ flex: 1 }}>Rotation saved: 7AM → 3PM → 10PM → Off.{rotationChangesIn(rotationAnchor, period).map((r) => (
-            <React.Fragment key={r.from}> {r.anchor ? "Changes" : "Stops"} on {fromYmd(r.from).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}.</React.Fragment>
+            <React.Fragment key={r.from}> {r.anchor ? "Changes" : "Stops"} on {fmtDate(fromYmd(r.from), { weekday: "short", month: "short", day: "numeric" })}.</React.Fragment>
           ))} Shifts outside it show as <span style={{ color: "var(--extra)", fontWeight: 600 }}>extra</span> (overtime) unless you switch that off in the day.</span>
           <button onClick={onClearRotation} style={{ ...linkBtn(), whiteSpace: "nowrap" }}>Stop</button>
         </div>
@@ -324,7 +327,7 @@ function DayButton({ ariaLabel, onTap, onLongPress, hasShifts, isClipboardActive
       timerRef.current = setTimeout(() => {
         if (!movedRef.current) {
           longPressedRef.current = true;
-          if (navigator.vibrate) navigator.vibrate(20);
+          tick(20);
           onLongPress?.();
         }
       }, 450);

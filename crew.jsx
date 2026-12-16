@@ -412,7 +412,7 @@ function CrewHistory({ list, onDelete }) {
                     </div>
                   ))}
                   <div style={{ fontSize: 12, color: "var(--ink-faint)", marginTop: 8 }}>
-                    Saved {new Date(s.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                    Saved {fmtDate(new Date(s.at), { month: "short", day: "numeric", year: "numeric" })}
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 10 }}>
                     <button onClick={out.word} style={accentBtn()}>Word sheets</button>
@@ -502,7 +502,7 @@ function CrewPersonPage({ period, crew, member: m, dupe, rates, tax, onShiftPeri
                 </div>
                 {diffs.map((k) => (
                   <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px dashed var(--line-soft)", fontSize: 13 }}>
-                    <span style={{ width: 92, flexShrink: 0, color: "var(--ink-dim)" }}>{fromYmd(k).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</span>
+                    <span style={{ width: 92, flexShrink: 0, color: "var(--ink-dim)" }}>{fmtDate(fromYmd(k), { weekday: "short", month: "short", day: "numeric" })}</span>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       {crewDayText(crew.entries[k])} <span style={{ color: "var(--ink-faint)" }}>→</span> <strong style={{ fontWeight: 600 }}>{crewDayText(m.days[k])}</strong>
                     </span>

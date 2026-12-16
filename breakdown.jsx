@@ -275,7 +275,7 @@ function ShiftLine({ s, d, totals, dur, onOpen }) {
     Number(s.after) > 0 && { t: `+${dur(s.after)} after (${afterSpan(s)})` },
   ].filter(Boolean);
   const hours = s.given ? 0 : (s.hours || 0) + (Number(s.after) || 0);
-  const label = `${d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}, ${SHIFT_LABEL[s.k]} ${shiftSpan(s)}, `
+  const label = `${fmtDate(d, { weekday: "long", month: "long", day: "numeric" })}, ${SHIFT_LABEL[s.k]} ${shiftSpan(s)}, `
     + `${s.given ? "not counted" : dur(hours)}${allow > 0 ? `, ${fmt(allow)} allowances` : ""}${tags.length ? ", " + tags.map((x) => x.t).join(", ") : ""}`;
   // A button reads as its label; a plain line reads as its own text.
   const Tag = onOpen ? "button" : "div";

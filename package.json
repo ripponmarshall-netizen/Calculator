@@ -8,6 +8,7 @@
     "format:check": "prettier --check ."
   },
   "devDependencies": {
+    "@babel/standalone": "7.29.0",
     "eslint": "^9.26.0",
     "prettier": "^3.5.3"
   }

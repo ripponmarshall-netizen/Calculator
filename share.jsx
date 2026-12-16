@@ -178,7 +178,7 @@ function paintSnapshot(ctx, snap, colors, isDark, W, H) {
       for (const s of extras.slice(0, extras.length > MAX ? MAX - 1 : MAX)) {
         const d = fromYmd(s.date);
         drawSwatch(ctx, pad + 70, y, colors.shift.extra);
-        const day = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+        const day = fmtDate(d, { weekday: "short", month: "short", day: "numeric" });
         drawLine(ctx, `${day} · ${SHIFT_LABEL[s.k]} · ${shiftSpan(s)}`, dur(s.hours), pad + 92, y, W - 2 * pad - 162, colors);
         y += 38;
       }
@@ -194,7 +194,7 @@ function paintSnapshot(ctx, snap, colors, isDark, W, H) {
   ctx.fillStyle = colors.faint;
   ctx.font = `500 20px ${FIG}`;
   ctx.textAlign = "center";
-  ctx.fillText("Night Shift Calculator · Estimate only · Saved " + new Date(snap.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), W / 2, H - pad - 60);
+  ctx.fillText("Night Shift Calculator · Estimate only · Saved " + fmtDate(new Date(snap.at), { month: "short", day: "numeric", year: "numeric" }), W / 2, H - pad - 60);
   ctx.textAlign = "left";
 
   return needed;

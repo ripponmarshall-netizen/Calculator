@@ -462,15 +462,16 @@
          in a window growing from the icon (see reveal in the <head>). -->
     <div id="nsc-app"><div id="root"></div></div>
 
+    <!-- React 18.3.1, served from here (vendor/, copied unchanged from npm)
+         rather than a CDN: a first install doesn't depend on unpkg being up,
+         and doesn't wait on a connection to another site. -->
     <script
-      src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"
+      src="vendor/react.production.min.js"
       integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"
-      crossorigin="anonymous"
     ></script>
     <script
-      src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"
+      src="vendor/react-dom.production.min.js"
       integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"
-      crossorigin="anonymous"
     ></script>
     <!-- The app's code is JSX, run with no build step. Turning JSX into
          JavaScript takes Babel, a 3MB compiler, so the code is compiled
@@ -587,10 +588,8 @@
           }),
         )
           .then(function (sources) {
-            var key =
-              "./compiled-" +
-              hash(COMPILER + "\n" + sources.join("\n\u0000\n")) +
-              ".json";
+            var h = hash(COMPILER + "\n" + sources.join("\n\u0000\n"));
+            var key = "./compiled-" + h + ".json";
             return store.then(function (cache) {
               var saved = cache
                 ? cache
@@ -604,35 +603,56 @@
                 : Promise.resolve(null);
               return saved.then(function (codes) {
                 if (codes && codes.length === FILES.length) return run(codes);
-                return loadBabel().then(function (Babel) {
-                  var out = sources.map(function (src, i) {
-                    return Babel.transform(
-                      src,
-                      Object.assign({ filename: FILES[i] }, OPTIONS),
-                    ).code;
+                // Not compiled on this device yet: the copy compiled ahead
+                // of time (scripts/compile.js) if it's of exactly these
+                // sources, else Babel, here.
+                var prebuilt = fetch("app.compiled.json")
+                  .then(function (r) {
+                    return r.ok ? r.json() : null;
+                  })
+                  .then(function (j) {
+                    return j && j.key === h && j.codes.length === FILES.length
+                      ? j.codes
+                      : null;
+                  })
+                  .catch(function () {
+                    return null;
                   });
-                  run(out);
-                  if (!cache) return;
-                  // Keep only this version.
-                  cache
-                    .keys()
-                    .then(function (old) {
-                      return Promise.all(
-                        old.map(function (k) {
-                          return cache.delete(k);
-                        }),
-                      );
-                    })
-                    .then(function () {
-                      return cache.put(
-                        key,
-                        new Response(JSON.stringify(out), {
-                          headers: { "Content-Type": "application/json" },
-                        }),
-                      );
-                    })
-                    .catch(function () {});
-                });
+                return prebuilt
+                  .then(function (pre) {
+                    if (pre) return pre;
+                    return loadBabel().then(function (Babel) {
+                      return sources.map(function (src, i) {
+                        return Babel.transform(
+                          src,
+                          Object.assign({ filename: FILES[i] }, OPTIONS),
+                        ).code;
+                      });
+                    });
+                  })
+                  .then(function (out) {
+                    run(out);
+                    if (!cache) return;
+                    // Keep only this version.
+                    cache
+                      .keys()
+                      .then(function (old) {
+                        return Promise.all(
+                          old.map(function (k) {
+                            return cache.delete(k);
+                          }),
+                        );
+                      })
+                      .then(function () {
+                        return cache.put(
+                          key,
+                          new Response(JSON.stringify(out), {
+                            headers: { "Content-Type": "application/json" },
+                          }),
+                        );
+                      })
+                      .catch(function () {});
+                  });
               });
             });
           })

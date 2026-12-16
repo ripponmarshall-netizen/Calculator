@@ -1,0 +1,49 @@
+name: Compile
+
+# Compiles the app's JSX ahead of time (scripts/compile.js) after every
+# change to it on main, and commits app.compiled.json, so phones open an
+# update without compiling it themselves. Branches and pull requests leave
+# that file alone: it's rebuilt here once they're merged. Until this run
+# finishes (a minute or so), the old file simply doesn't match and the app
+# compiles in the browser as before.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "*.jsx"
+      - "index.html"
+      - "scripts/compile.js"
+      - "package-lock.json"
+      - ".github/workflows/compile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: compile
+  cancel-in-progress: false
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm ci
+      - run: node scripts/compile.js
+      - name: Commit app.compiled.json if it changed
+        run: |
+          if [ -z "$(git status --porcelain -- app.compiled.json)" ]; then
+            echo "app.compiled.json is already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app.compiled.json
+          git commit -m "Compile the app's JSX"
+          # If main moved on meanwhile, the run for that push compiles it.
+          git push || echo "main moved on; the next run compiles it"

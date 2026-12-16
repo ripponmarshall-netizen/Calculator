@@ -56,7 +56,7 @@ function HomeView(props) {
   const {
     period, entries, mode, basePay, setBasePay, basicDistance, defaultDist, counts, setCounts, totals, tax, onboarded,
     rotationAnchor, saveStatus, clipboard, onShiftPeriod, onApply, onWizardChange, onHeroVisible, onDistance,
-    onOpenDay, onAutofill, onTemplates, onClearRotation, onSaveSnapshot, onCopyShare, copyDay, pasteDay, cancelCopy,
+    onOpenDay, onQuickAdd, onAutofill, onTemplates, onClearRotation, onSaveSnapshot, onCopyShare, copyDay, pasteDay, cancelCopy,
   } = props;
   const [wizard, setWizard] = useStateH(false);
   // The app hides the tab bar while setup is open, so the wizard's own
@@ -147,7 +147,7 @@ function HomeView(props) {
         period={period} entries={entries} mode={mode} totals={totals}
         highlight={highlightDays} rotationAnchor={rotationAnchor}
         open={calOpen} onToggle={() => setCalOpen(!calOpen)}
-        onOpenDay={onOpenDay} onClearRotation={onClearRotation}
+        onOpenDay={onOpenDay} onQuickAdd={onQuickAdd} onClearRotation={onClearRotation}
         onAutofill={onAutofill} onTemplates={onTemplates} onSetup={() => setWizard(true)}
         clipboard={clipboard} copyDay={copyDay} pasteDay={pasteDay} cancelCopy={cancelCopy}
       />
@@ -208,9 +208,12 @@ function HomeView(props) {
 
 /* ----- empty period: invite to start ----- */
 function HomeWelcome({ period, onShiftPeriod, onStart, onLogByDay, firstRun }) {
+  const swipeRef = useSwipePeriod(onShiftPeriod);
   return (
     <Card style={{ padding: 20 }}>
-      <PeriodNav period={period} onShift={onShiftPeriod} style={{ marginBottom: 12 }} />
+      <div ref={swipeRef} className="nsc-swipe">
+        <PeriodNav period={period} onShift={onShiftPeriod} style={{ marginBottom: 12 }} />
+      </div>
       <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.015em", marginTop: 8 }}>
         {firstRun ? "Work out your pay" : "Nothing logged for this period yet"}
       </div>
@@ -301,7 +304,17 @@ function TaxiFold({ mode, basicDistance, onChange, totals, open, onToggle }) {
 }
 
 function BasePayFold({ basePay, setBasePay, open, onToggle }) {
-  const setP = (k, v) => setBasePay((p) => ({ ...p, [k]: sanitizeDecimal(v) }));
+  // The fields show each keystroke; the pay is worked out again once typing
+  // pauses. Changes from elsewhere (a backup restored, the online copy) come
+  // in whenever nothing typed is waiting.
+  const commit = usePauseCommit();
+  const [draft, setDraft] = useStateH(basePay);
+  useEffectH(() => { if (!commit.pending()) setDraft(basePay); }, [basePay]);
+  const setP = (k, v) => {
+    const val = sanitizeDecimal(v);
+    setDraft((p) => ({ ...p, [k]: val }));
+    commit.later(k, () => setBasePay((p) => ({ ...p, [k]: val })));
+  };
   const monthly = Number(basePay.monthly) || 0;
   const detail = monthly > 0
     ? `${fmt(monthly)} basic · ${fmt(Number(basePay.compulsory) || 0)} compulsory`
@@ -309,8 +322,8 @@ function BasePayFold({ basePay, setBasePay, open, onToggle }) {
   return (
     <FoldRow title="Your monthly pay" detail={detail} warn={!(monthly > 0)} open={open} onToggle={onToggle}>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, alignItems: "end" }}>
-        <RateInput label="Monthly basic" unit="$" value={basePay.monthly} onChange={(v) => setP("monthly", v)} />
-        <RateInput label="Compulsory assignment" unit="$" value={basePay.compulsory} onChange={(v) => setP("compulsory", v)} />
+        <RateInput label="Monthly basic" unit="$" value={draft.monthly} onChange={(v) => setP("monthly", v)} />
+        <RateInput label="Compulsory assignment" unit="$" value={draft.compulsory} onChange={(v) => setP("compulsory", v)} />
       </div>
     </FoldRow>
   );
@@ -627,7 +640,7 @@ function RotationPicker({ period, value, onChange, fromKey, plan }) {
               disabled={old}
               aria-pressed={anchor}
               className="nsc-pick"
-              aria-label={`${key === todayKey ? "Today, " : ""}${d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}: ${sh ? sh.label : "off"}${hol ? `, ${hol}` : ""}${anchor ? ", chosen 7AM" : ""}${old ? ", before the change" : ""}${fromKey === key ? ", new rotation starts" : ""}`}
+              aria-label={`${key === todayKey ? "Today, " : ""}${fmtDate(d, { weekday: "long", month: "long", day: "numeric" })}: ${sh ? sh.label : "off"}${hol ? `, ${hol}` : ""}${anchor ? ", chosen 7AM" : ""}${old ? ", before the change" : ""}${fromKey === key ? ", new rotation starts" : ""}`}
               style={{
                 "--i": lead + di,
                 position: "relative", padding: "5px 0 4px", borderRadius: 7, cursor: old ? "default" : "pointer", fontFamily: "inherit",

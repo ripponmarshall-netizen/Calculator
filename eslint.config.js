@@ -1,4 +1,6 @@
 module.exports = [
+  // Third-party builds, copied as published (React).
+  { ignores: ["vendor/**"] },
   {
     files: ["**/*.js"],
     ignores: ["node_modules/**", "**/*.jsx"],
